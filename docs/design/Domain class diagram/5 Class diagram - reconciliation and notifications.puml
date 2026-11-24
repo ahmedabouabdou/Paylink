@@ -1,0 +1,71 @@
+@startuml PayLink_Class_ReconNotif
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam roundCorner 8
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 60
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #444444
+}
+skinparam package {
+  BorderColor #888888
+  FontStyle bold
+}
+hide empty members
+title PayLink - Reconciliation and Notifications
+
+package "Reconciliation" #E8F1FF {
+  class SettlementFile {
+    -id: UUID
+    -settlementDate: Date
+    -receivedAt: DateTime
+  }
+  class SettlementLine {
+    -billerReference: String
+    -amount: Money
+    -status: String
+  }
+  class ReconciliationReport {
+    -id: UUID
+    -reportDate: Date
+    +addDifference(difference: ReconciliationDifference): void
+    +getDifferences(): List<ReconciliationDifference>
+  }
+  class ReconciliationDifference {
+    -kind: DifferenceKind
+    -resolution: String
+    -resolved: boolean
+    +markResolved(resolution: String): void
+  }
+}
+
+package "Notifications" #F3E8FF {
+  class Notification {
+    -id: UUID
+    -channel: Channel
+    -template: String
+    -status: NotificationStatus
+    -attempts: int
+    -lastAttemptAt: DateTime
+    +markSent(): void
+    +recordFailure(): void
+    +markUndelivered(): void
+  }
+}
+
+class Biller
+class Payment
+
+Biller "1" -- "0..*" SettlementFile
+SettlementFile "1" *-- "1..*" SettlementLine
+ReconciliationReport "1" -- "1" SettlementFile
+ReconciliationReport "1" *-- "0..*" ReconciliationDifference
+ReconciliationDifference "0..*" --> "0..1" Payment : flags
+Payment "1" -- "0..*" Notification
+@enduml

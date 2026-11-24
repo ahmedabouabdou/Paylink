@@ -1,0 +1,79 @@
+@startuml PayLink_Class_Fees
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam roundCorner 8
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 60
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #444444
+}
+skinparam package {
+  BorderColor #888888
+  FontStyle bold
+}
+hide empty members
+title PayLink - Fees & Commissions (Strategy pattern)
+
+package "Fees & Commissions" #FFF3DC {
+  interface FeeStrategy {
+    +calculate(amount: Money): Money
+  }
+  class FixedFee {
+    -fee: Money
+    +calculate(amount: Money): Money
+  }
+  class PercentageFee {
+    -rate: BigDecimal
+    -minimum: Money
+    +calculate(amount: Money): Money
+  }
+  class TieredFee {
+    -threshold: Money
+    -lowFee: Money
+    -highFee: Money
+    +calculate(amount: Money): Money
+  }
+  class Promotion {
+    -startDate: Date
+    -endDate: Date
+    +isActive(on: Date): boolean
+  }
+  class FeeCalculator {
+    +calculateFee(service: BillerService, amount: Money, on: Date): Money
+    +calculateCommission(fee: Money): Money
+  }
+  class ConfigSetting {
+    -key: String
+    -value: String
+    +asDecimal(): BigDecimal
+    +asInt(): int
+  }
+}
+
+package "Biller Catalog" #E9F7E9 {
+  class Biller {
+    -id: UUID
+  }
+  class BillerService {
+    -id: UUID
+  }
+}
+
+FeeStrategy <|.. FixedFee
+FeeStrategy <|.. PercentageFee
+FeeStrategy <|.. TieredFee
+FeeCalculator ..> FeeStrategy : uses
+FeeCalculator ..> Promotion : checks
+FeeCalculator ..> ConfigSetting : reads rates
+BillerService "1" --> "1" FeeStrategy : fee rule
+Promotion "0..*" --> "1" Biller : discounts
+Biller "1" *-- "1..*" BillerService
+
+FeeCalculator -[hidden]down- FeeStrategy
+@enduml

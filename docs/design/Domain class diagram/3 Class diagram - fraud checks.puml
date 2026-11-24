@@ -1,0 +1,72 @@
+@startuml PayLink_Class_Fraud
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam roundCorner 8
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 60
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #444444
+}
+skinparam package {
+  BorderColor #888888
+  FontStyle bold
+}
+hide empty members
+title PayLink - Fraud Checks (Chain of Responsibility)
+
+package "Fraud Checks" #FDE9E9 {
+  class FraudChain {
+    -rules: List<FraudRule>
+    +run(payment: Payment): FraudResult
+  }
+  interface FraudRule {
+    +evaluate(payment: Payment): FraudResult
+  }
+  class SingleLimitRule {
+    -min: Money
+    -max: Money
+    +evaluate(payment: Payment): FraudResult
+  }
+  class DailyLimitRule {
+    -limitProvider: ConfigSetting
+    +evaluate(payment: Payment): FraudResult
+  }
+  class VelocityRule {
+    -maxPayments: int
+    -windowSeconds: int
+    -blockMinutes: int
+    +evaluate(payment: Payment): FraudResult
+  }
+  class BlockedAccountRule {
+    +evaluate(payment: Payment): FraudResult
+  }
+  class FraudResult <<value object>> {
+    -passed: boolean
+    -ruleName: String
+    -reason: String
+    +isPassed(): boolean
+    +getReason(): String
+  }
+}
+
+class Payment
+
+FraudChain "1" o-- "1..*" FraudRule : ordered rules
+FraudRule <|.. SingleLimitRule
+FraudRule <|.. DailyLimitRule
+FraudRule <|.. VelocityRule
+FraudRule <|.. BlockedAccountRule
+FraudRule ..> FraudResult : returns
+FraudChain ..> Payment : checks
+
+note bottom of DailyLimitRule
+  All limits and thresholds are read from
+  configuration, not hard-coded.
+end note
+@enduml

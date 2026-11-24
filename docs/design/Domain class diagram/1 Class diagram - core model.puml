@@ -1,0 +1,161 @@
+@startuml PayLink_Class_Core
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam roundCorner 8
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 60
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #444444
+}
+skinparam package {
+  BorderColor #888888
+  FontStyle bold
+}
+hide empty members
+title PayLink - Domain class diagram (core model)
+
+package "Accounts & Wallet" #E8F1FF {
+  class Account {
+    -id: UUID
+    -fullName: String
+    -phone: String
+    -email: String
+    -role: AccountRole
+    -verificationLevel: VerificationLevel
+    -status: AccountStatus
+    -blockedUntil: DateTime
+    -createdAt: DateTime
+    +isBlocked(now: DateTime): boolean
+    +block(until: DateTime, reason: String): void
+    +unblock(): void
+    +upgradeToVerified(): void
+  }
+  class Wallet {
+    -id: UUID
+    -currency: Currency
+    +getAvailableBalance(): Money
+    +getHeldBalance(): Money
+    +hold(amount: Money, paymentId: UUID): void
+    +release(amount: Money, paymentId: UUID): void
+    +capture(amount: Money, paymentId: UUID): void
+    +credit(amount: Money, type: EntryType, reason: String): void
+  }
+  class LedgerEntry <<immutable>> {
+    -id: UUID
+    -type: EntryType
+    -bucket: Bucket
+    -amount: Money
+    -reason: String
+    -createdAt: DateTime
+    +getAmount(): Money
+  }
+}
+
+package "Biller Catalog" #E9F7E9 {
+  class Biller {
+    -id: UUID
+    -code: String
+    -name: String
+    -category: BillerCategory
+    -active: boolean
+    +activate(): void
+    +disable(): void
+  }
+  class BillerService {
+    -id: UUID
+    -name: String
+    -minAmount: Money
+    -maxAmount: Money
+    -active: boolean
+    +acceptsAmount(amount: Money): boolean
+  }
+  class InputField {
+    -name: String
+    -label: String
+    -pattern: String
+    -required: boolean
+    +validate(value: String): boolean
+  }
+}
+
+package "Payment Processing" #FFF3DC {
+  class Payment {
+    -id: UUID
+    -reference: String
+    -idempotencyKey: String
+    -billerAccountRef: String
+    -amount: Money
+    -fee: Money
+    -total: Money
+    -status: PaymentStatus
+    -failureReason: String
+    -createdAt: DateTime
+    -updatedAt: DateTime
+    +canTransitionTo(next: PaymentStatus): boolean
+    +transitionTo(next: PaymentStatus, reason: String): void
+    +isFinal(): boolean
+  }
+  class PaymentStatusHistory <<immutable>> {
+    -fromStatus: PaymentStatus
+    -toStatus: PaymentStatus
+    -reason: String
+    -at: DateTime
+  }
+  class IdempotencyRecord {
+    -key: String
+    -requestHash: String
+    -createdAt: DateTime
+    +matches(hash: String): boolean
+  }
+  class RefundRequest {
+    -id: UUID
+    -status: RefundStatus
+    -reason: String
+    -requestedAt: DateTime
+    -decidedAt: DateTime
+    +approve(decidedBy: Account): void
+    +reject(decidedBy: Account, reason: String): void
+  }
+}
+
+package "Audit" #EEEEEE {
+  class AuditLog <<append-only>> {
+    -id: UUID
+    -action: String
+    -entityType: String
+    -entityId: UUID
+    -reason: String
+    -at: DateTime
+  }
+}
+
+Account "1" -right- "1" Wallet : owns
+Wallet "1" *-down- "0..*" LedgerEntry
+
+Payment "0..*" -up-> "1" Account : payer
+Payment "0..*" -up-> "0..1" Account : agent
+Payment "1" o-up- "0..*" LedgerEntry : money\nmovements
+Payment "0..*" -left-> "1" BillerService : pays
+Biller "1" *-down- "1..*" BillerService
+BillerService "1" *-down- "1..*" InputField : requires
+
+Payment "1" *-down- "1..*" PaymentStatusHistory
+Payment "1" -down- "1" IdempotencyRecord
+Payment "1" -down- "0..1" RefundRequest
+
+AuditLog "0..*" ..> "1" Account : actor
+
+Biller -[hidden]left- BillerService
+
+note bottom of Wallet
+  Balances are never stored.
+  They are the sum of LedgerEntry
+  amounts per bucket.
+end note
+@enduml

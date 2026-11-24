@@ -1,0 +1,85 @@
+@startuml PayLink_Sequence_PayBill
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+
+actor Customer
+participant "PayLink API" as API
+participant "Payment Service" as PS
+participant "Fee Calculator" as Fee
+participant "Fraud Checker" as Fraud
+participant "Wallet Service" as Wallet
+participant "Biller Adapter" as Adapter
+participant "Biller" as Biller <<system>>
+participant "Notification Service" as Notif
+participant "Audit Log" as Audit
+
+Customer -> API : Pay bill\n(Idempotency-Key)
+API -> PS : pay(request, key)
+PS -> PS : look up key
+
+alt key already used
+  PS --> API : original result
+  API --> Customer : original result\n(no new charge)
+else new key
+  PS -> PS : create payment\n[Initiated]
+  PS -> Fee : calculate fee
+  Fee --> PS : fee and total
+  PS -> Fraud : run checks\n(limits, velocity, blocked)
+
+  alt fraud violation
+    Fraud --> PS : violation + reason
+    PS -> PS : [Initiated -> Rejected]
+    PS -> Audit : log(rejected, reason)
+    PS --> API : Rejected + reason
+    API --> Customer : clear reason
+  else checks pass
+    Fraud --> PS : OK
+    PS -> Wallet : hold(total)\n(atomic)
+
+    alt insufficient funds
+      Wallet --> PS : insufficient
+      PS -> PS : [Initiated -> Rejected]
+      PS -> Audit : log(rejected, funds)
+      PS --> API : Rejected + reason
+      API --> Customer : clear reason
+    else funds held
+      Wallet --> PS : held (ledger entries)
+      PS -> PS : [Initiated -> FundsHeld]
+      PS -> Audit : log(hold, total)
+      PS -> PS : [FundsHeld -> SentToBiller]
+      PS -> Adapter : pay(reference)\ntimeout 10 s
+      Adapter -> Biller : send payment
+
+      alt biller confirms
+        Biller --> Adapter : paid
+        Adapter --> PS : SUCCESS
+        PS -> PS : [SentToBiller -> Completed]
+        PS -> Wallet : convert hold to charge,\ncredit fee income
+        opt paid by an agent
+          PS -> Wallet : credit agent\n40% of fee
+        end
+        PS -> Audit : log(charge, fee, commission)
+        PS -> Notif : payment completed
+        Notif --> Customer : SMS + push
+        PS --> API : Completed
+        API --> Customer : receipt
+      else biller refuses
+        Biller --> Adapter : error code
+        Adapter --> PS : FAILURE(reason)
+        PS -> PS : [SentToBiller -> Failed]
+        ref over PS, Wallet, Notif : Refund a Failed Payment
+        PS --> API : Failed + reason
+        API --> Customer : failed (reason)
+      else no answer in 10 s
+        Adapter --> PS : TIMEOUT
+        PS -> PS : [SentToBiller -> Unknown]
+        note right of Wallet : Funds stay held.\nRe-query after 1, 5, 15 min.
+        PS -> Audit : log(unknown)
+        PS --> API : Unknown
+        API --> Customer : "being processed"
+      end
+    end
+  end
+end
+@enduml
