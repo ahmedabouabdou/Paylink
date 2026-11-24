@@ -1,0 +1,267 @@
+@startuml PayLink_ER
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam roundCorner 8
+skinparam nodesep 40
+skinparam ranksep 50
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #444444
+}
+skinparam package {
+  BorderColor #888888
+  FontStyle bold
+}
+hide circle
+hide methods
+title PayLink - ER diagram (PostgreSQL, 20 tables)
+
+' Money columns are NUMERIC(18,2). No floating point anywhere.
+
+package "Accounts & Wallet" #E8F1FF {
+  entity accounts {
+    * id : UUID <<PK>>
+    --
+    * full_name : VARCHAR(120)
+    * phone : VARCHAR(20) <<UK>>
+    email : VARCHAR(120) <<UK>>
+    * role : VARCHAR(10)  'CUSTOMER, AGENT, SUPPORT, ADMIN, PLATFORM
+    * verification_level : VARCHAR(10)  'BASIC, VERIFIED
+    * status : VARCHAR(10)  'ACTIVE, BLOCKED
+    blocked_until : TIMESTAMPTZ
+    * created_at : TIMESTAMPTZ
+  }
+  entity wallets {
+    * id : UUID <<PK>>
+    --
+    * account_id : UUID <<FK, UK>>
+    * currency : CHAR(3)
+    * created_at : TIMESTAMPTZ
+  }
+  entity ledger_entries {
+    * id : UUID <<PK>>
+    --
+    * wallet_id : UUID <<FK>>
+    payment_id : UUID <<FK>>
+    * entry_type : VARCHAR(12)  'TOPUP, HOLD, RELEASE, CAPTURE, FEE_INCOME, COMMISSION, REFUND
+    * bucket : VARCHAR(10)  'AVAILABLE, HELD
+    * amount : NUMERIC(18,2)  'signed, never updated
+    * reason : VARCHAR(255)
+    * created_at : TIMESTAMPTZ
+  }
+}
+
+package "Biller Catalog" #E9F7E9 {
+  entity billers {
+    * id : UUID <<PK>>
+    --
+    * code : VARCHAR(20) <<UK>>
+    * name : VARCHAR(80)
+    * category : VARCHAR(12)
+    * active : BOOLEAN
+  }
+  entity biller_services {
+    * id : UUID <<PK>>
+    --
+    * biller_id : UUID <<FK>>
+    * name : VARCHAR(80)
+    * min_amount : NUMERIC(18,2)
+    * max_amount : NUMERIC(18,2)
+    * active : BOOLEAN
+  }
+  entity input_fields {
+    * id : UUID <<PK>>
+    --
+    * service_id : UUID <<FK>>
+    * name : VARCHAR(40)
+    * label : VARCHAR(80)
+    pattern : VARCHAR(120)
+    * required : BOOLEAN
+  }
+}
+
+package "Fees & Configuration" #FFF3DC {
+  entity fee_rules {
+    * id : UUID <<PK>>
+    --
+    * service_id : UUID <<FK, UK>>
+    * strategy : VARCHAR(12)  'FIXED, PERCENTAGE, TIERED
+    fixed_amount : NUMERIC(18,2)
+    rate : NUMERIC(6,4)
+    min_fee : NUMERIC(18,2)
+    tier_threshold : NUMERIC(18,2)
+    low_fee : NUMERIC(18,2)
+    high_fee : NUMERIC(18,2)
+  }
+  entity promotions {
+    * id : UUID <<PK>>
+    --
+    * biller_id : UUID <<FK>>
+    * start_date : DATE
+    * end_date : DATE
+  }
+  entity config_settings {
+    * key : VARCHAR(60) <<PK>>
+    --
+    * value : VARCHAR(120)
+    * updated_at : TIMESTAMPTZ
+  }
+}
+
+package "Payment Processing" #FDF0DC {
+  entity payments {
+    * id : UUID <<PK>>
+    --
+    * reference : VARCHAR(30) <<UK>>
+    * idempotency_key : VARCHAR(64) <<UK>>
+    * payer_account_id : UUID <<FK>>
+    agent_account_id : UUID <<FK>>
+    * service_id : UUID <<FK>>
+    * biller_account_ref : VARCHAR(40)
+    * amount : NUMERIC(18,2)
+    * fee : NUMERIC(18,2)
+    * total : NUMERIC(18,2)
+    * status : VARCHAR(16)  'INITIATED ... REFUNDED
+    failure_reason : VARCHAR(255)
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
+  }
+  entity payment_status_history {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK>>
+    from_status : VARCHAR(16)
+    * to_status : VARCHAR(16)
+    reason : VARCHAR(255)
+    * at : TIMESTAMPTZ
+  }
+  entity idempotency_records {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK, UK>>
+    * key : VARCHAR(64) <<UK>>
+    * request_hash : CHAR(64)
+    * created_at : TIMESTAMPTZ
+  }
+  entity refund_requests {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK, UK>>
+    * status : VARCHAR(10)  'REQUESTED, APPROVED, REJECTED
+    * reason : VARCHAR(255)
+    decided_by : UUID <<FK>>
+    * requested_at : TIMESTAMPTZ
+    decided_at : TIMESTAMPTZ
+  }
+  entity biller_callbacks {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK>>
+    * payload : TEXT
+    * duplicate : BOOLEAN
+    * received_at : TIMESTAMPTZ
+  }
+}
+
+package "Reconciliation" #E8F1FF {
+  entity settlement_files {
+    * id : UUID <<PK>>
+    --
+    * biller_id : UUID <<FK>>
+    * settlement_date : DATE
+    * received_at : TIMESTAMPTZ
+  }
+  entity settlement_lines {
+    * id : UUID <<PK>>
+    --
+    * file_id : UUID <<FK>>
+    * biller_reference : VARCHAR(40)
+    * amount : NUMERIC(18,2)
+    * status : VARCHAR(12)
+  }
+  entity reconciliation_reports {
+    * id : UUID <<PK>>
+    --
+    * file_id : UUID <<FK, UK>>
+    * report_date : DATE
+  }
+  entity reconciliation_differences {
+    * id : UUID <<PK>>
+    --
+    * report_id : UUID <<FK>>
+    payment_id : UUID <<FK>>
+    * kind : VARCHAR(20)  'MISSING_AT_BILLER, MISSING_AT_PAYLINK, STATUS_MISMATCH, AMOUNT_MISMATCH
+    resolution : VARCHAR(255)
+    * resolved : BOOLEAN
+  }
+}
+
+package "Notifications & Audit" #F3E8FF {
+  entity notifications {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK>>
+    * recipient_account_id : UUID <<FK>>
+    * channel : VARCHAR(6)  'SMS, EMAIL, PUSH
+    * template : VARCHAR(40)
+    * status : VARCHAR(12)  'PENDING, SENT, UNDELIVERED
+    * attempts : INT
+    last_attempt_at : TIMESTAMPTZ
+  }
+  entity audit_log {
+    * id : UUID <<PK>>
+    --
+    * actor_account_id : UUID <<FK>>
+    * action : VARCHAR(60)
+    * entity_type : VARCHAR(40)
+    * entity_id : UUID
+    * reason : VARCHAR(255)
+    * at : TIMESTAMPTZ
+  }
+}
+
+accounts ||--|| wallets : owns
+wallets ||--o{ ledger_entries : records
+payments |o--o{ ledger_entries : moves money
+
+billers ||--|{ biller_services : offers
+biller_services ||--|{ input_fields : requires
+biller_services ||--|| fee_rules : priced by
+billers ||--o{ promotions : discounts
+
+accounts ||--o{ payments : pays (payer)
+accounts |o--o{ payments : pays for (agent)
+biller_services ||--o{ payments : paid through
+payments ||--|{ payment_status_history : has
+payments ||--|| idempotency_records : guarded by
+payments ||--o| refund_requests : may have
+accounts |o--o{ refund_requests : decides
+payments ||--o{ biller_callbacks : receives
+
+billers ||--o{ settlement_files : sends
+settlement_files ||--|{ settlement_lines : lists
+settlement_files ||--|| reconciliation_reports : produces
+reconciliation_reports ||--o{ reconciliation_differences : contains
+payments |o--o{ reconciliation_differences : flagged in
+
+payments ||--o{ notifications : triggers
+accounts ||--o{ notifications : receives
+accounts ||--o{ audit_log : performs
+
+' Layout hints (invisible): row 1 = accounts / catalog / fees, row 2 = payments, row 3 = reconciliation / notifications
+accounts -[hidden]right- billers
+billers -[hidden]right- fee_rules
+ledger_entries -[hidden]down- payments
+biller_services -[hidden]down- payments
+payments -[hidden]down- settlement_files
+payments -[hidden]down- notifications
+settlement_files -[hidden]right- notifications
+
+note bottom of ledger_entries
+  Balances are never stored. available = SUM(amount) WHERE bucket = AVAILABLE,
+  held = SUM(amount) WHERE bucket = HELD. Rows are insert-only.
+end note
+@enduml
