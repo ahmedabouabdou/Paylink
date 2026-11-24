@@ -1,0 +1,51 @@
+@startuml PayLink_State_Payment
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #F8F9FA
+  BorderColor #444444
+}
+hide empty description
+
+title Payment life cycle
+
+[*] --> Initiated : payment created
+
+state "Initiated" as Initiated
+state "FundsHeld" as FundsHeld
+state "SentToBiller" as SentToBiller
+state "Unknown" as Unknown
+state "Failed" as Failed
+state "Completed" as Completed <<final>>
+state "Rejected" as Rejected <<final>>
+state "Refunded" as Refunded <<final>>
+
+Initiated --> FundsHeld : fraud checks pass AND\nwallet has enough funds
+Initiated --> Rejected : fraud check fails OR\nfunds insufficient
+
+FundsHeld --> SentToBiller : request sent to biller
+
+SentToBiller --> Completed : biller confirms
+SentToBiller --> Failed : biller refuses
+SentToBiller --> Unknown : no answer within timeout\n(10 s for live billers)
+
+Unknown --> Completed : biller later confirms\n(callback, retry or settlement file)
+Unknown --> Failed : biller later refuses OR\nreconciliation finds no payment
+
+Failed --> Refunded : hold released to wallet
+
+Completed --> [*]
+Rejected --> [*]
+Refunded --> [*]
+
+note right of Unknown
+  Funds stay held.
+  Re-queried after 1, 5 and 15 min,
+  then waits for reconciliation.
+  NEVER refunded automatically.
+end note
+
+note bottom of Completed
+  Completed, Rejected and Refunded are final:
+  they accept no further events.
+end note
+@enduml
