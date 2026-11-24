@@ -1,0 +1,78 @@
+@startuml PayLink_Class_BillerIntegration
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam roundCorner 8
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 60
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+  ArrowColor #444444
+}
+skinparam package {
+  BorderColor #888888
+  FontStyle bold
+}
+hide empty members
+title PayLink - Biller Integration (Adapter + Factory)
+
+package "Biller Integration" #E9F7E9 {
+  interface BillerAdapter {
+    +inquire(request: BillInquiryRequest): BillInfo
+    +pay(request: BillerPaymentRequest): BillerResult
+    +queryStatus(reference: String): BillerResult
+  }
+  class ElectroCoAdapter {
+    -baseUrl: String
+    -timeoutSeconds: int
+  }
+  class AquaCoAdapter {
+    -endpointUrl: String
+    -timeoutSeconds: int
+  }
+  class TopUpNetAdapter {
+    -baseUrl: String
+    -callbackUrl: String
+  }
+  class NetCoBatchAdapter <<optional>> {
+    -batchDirectory: String
+  }
+  class BillerAdapterFactory {
+    +getAdapter(billerCode: String): BillerAdapter
+  }
+  class BillInfo <<value object>> {
+    -amountDue: Money
+    -billerReference: String
+  }
+  class BillerResult <<value object>> {
+    -outcome: BillerOutcome
+    -billerReference: String
+    -errorCode: String
+    -message: String
+    +isSuccess(): boolean
+  }
+  class BillerCallback {
+    -id: UUID
+    -payload: String
+    -receivedAt: DateTime
+    -duplicate: boolean
+  }
+}
+
+class Biller
+class Payment
+
+BillerAdapter <|.. ElectroCoAdapter
+BillerAdapter <|.. AquaCoAdapter
+BillerAdapter <|.. TopUpNetAdapter
+BillerAdapter <|.. NetCoBatchAdapter
+BillerAdapterFactory ..> BillerAdapter : creates
+BillerAdapter ..> BillerResult : returns
+BillerAdapter ..> BillInfo : returns
+Biller "1" -- "1" BillerAdapter : integrated by
+Payment "1" -- "0..*" BillerCallback : receives
+@enduml
