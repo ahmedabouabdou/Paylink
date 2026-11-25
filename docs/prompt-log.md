@@ -1,7 +1,7 @@
 Prompt log 
 
 1.Date: 23/11/2026 
-  Author:
+  Author:Gina
   Stage: Requirements 
   Tool and model: Chat GPT 
   Prompt:
@@ -260,7 +260,7 @@ NFR Priorities:
   Verdict (accepted, fixed, rejected) and why: Fixed because at first i gave the AI the FR-Quality targets- payment lifecycle and state- Business rules-Hard cases-Modules so the AI generated the result with different stakeholders.
 
 2.Date: 23/11/2026 
-  Author:
+  Author: Ahmed
   Stage: Design
   Tool and model: Claude and plant UML
   Prompt:
@@ -298,7 +298,7 @@ Copy this code directly into PlantUML
   Verdict (accepted, fixed, rejected) and why: Fixed at first AI generated a very complicated not clear diagram then i asked for a more simple clear diagram with only the stakeholders i have in my system and clear correct include and extend placement 
 
 3.Date: 23/11/2026 
-  Author:
+  Author:Ahmed
   Stage: Design 
   Tool and model: Claude and Plant UML 
   Prompt:Payment flow:
@@ -339,7 +339,7 @@ CONSTRAINTS
   Verdict (accepted, fixed, rejected) and why: Accepted 
 
 4.Date: 23/11/2026 
-  Author:
+  Author:Gina
   Stage: Design 
   Tool and model: Claude and Plant UML
   Prompt:
@@ -375,10 +375,31 @@ CONSTRAINTS
   Verdict (accepted, fixed, rejected) and why: Accepted 
 
 5.Date: 23/11/2026 
-  Author:
-  Stage: 
-  Tool and model:
-  Prompt:
-  Summary of answer:
-  Verdict (accepted, fixed, rejected) and why:
+  Author: Youssef
+  Stage: CI/CD
+  Tool and model:Claude
+  Prompt:Act as a senior Software engineer, i want to create a repository on github with Docker and CI foundation. tell me step by step what to do 
+  Summary of answer: created a repository with docker files 
+  Verdict (accepted, fixed, rejected) and why:accepted 
+
+6. Date: 23/11/2026 
+  Author: Youssef
+  Stage: Design 
+  Tool and model:Claude and Plant UML 
+  Prompt:Act as a senior Software engineer, i want you to help me generate an ER diagram code so i can paste it in Plant UML according to the following information Organize the tables into these six main sections
+Accounts & Wallet
+Biller Catalog
+Fees & Configuration
+Payment Processing
+Reconciliation
+Notifications & Audit
+For each table, include its columns, data types, primary keys (PK), foreign keys (FK), and unique constraints (UK).
+Make sure to include all the relationships between the tables using Crow's Foot notation, showing whether each relationship is one-to-one or one-to-many.
+I also want the diagram to look clean and professional
+Arrange the sections neatly to avoid overlapping lines.
+Keep the entities and relationships easy to read.
+  Summary of answer: created an ER diagram  
+  Verdict (accepted, fixed, rejected) and why:accepted 
+
+  
 
