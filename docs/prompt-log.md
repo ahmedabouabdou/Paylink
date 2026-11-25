@@ -260,7 +260,7 @@ NFR Priorities:
   Verdict (accepted, fixed, rejected) and why: Fixed because at first i gave the AI the FR-Quality targets- payment lifecycle and state- Business rules-Hard cases-Modules so the AI generated the result with different stakeholders.
 
 2.Date: 23/11/2026 
-  Author: Ahmed
+  Author: Abouadbou
   Stage: Design
   Tool and model: Claude and plant UML
   Prompt:
@@ -298,7 +298,7 @@ Copy this code directly into PlantUML
   Verdict (accepted, fixed, rejected) and why: Fixed at first AI generated a very complicated not clear diagram then i asked for a more simple clear diagram with only the stakeholders i have in my system and clear correct include and extend placement 
 
 3.Date: 23/11/2026 
-  Author:Ahmed
+  Author:Abouabdou
   Stage: Design 
   Tool and model: Claude and Plant UML 
   Prompt:Payment flow:
