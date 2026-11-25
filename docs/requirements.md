@@ -176,7 +176,7 @@ Given that a PAYLINK administrator has access to the dashboard, when they reques
 
 D. Non-functional Requirements 
 
-NFR-01	Correctness	   Zero duplicate charges and zero negative wallet balances during duplicate-request and concurrent-payment tests.	                      Must
+NFR-01	Correctness	   Zero duplicate charges and zero negative wallet balances during duplicate-request and concurrent-payment tests.	                     ( Must )
 NFR-02	Performance	   The system must process at least 100 payments per second continuously for 1 minute using mock billers.	                               Must
 NFR-03	Resilience	   An outage of one biller must not interrupt payment processing for other available billers.	                                           Must
 NFR-04	Modifiability	Adding a new biller must require changes only to the Biller Integration module and configuration, without modifying existing modules.	Should
@@ -188,18 +188,22 @@ NFR-09	Data Integrity	 100% of completed financial transactions must have consis
 NFR-10	Notification Reliability	 Failed SMS and email notifications must be retried up to 3 times and then marked as Undelivered.	                        Should
 E. Questions and decisions
 1. What format would you prefer?
-- B. Simple and clear documentation (easy to understand and present).
+-  Simple and clear documentation (easy to understand and present).
 2. How many user stories do you want?
 -  I want each functional requirement to have one user story
 3. How should I organize the user stories?
-- B. Grouped by priority (Must, Should, Could).
+-  Grouped by priority (Must, Should, Could).
 4. How detailed should the acceptance criteria be?
-- A. One Given/When/Then scenario per user story.
+-  One Given/When/Then scenario per user story.
 5. What should I include in the final document?
-- A. Only Phase 1 requirements (user stories and non-functional requirements).
+-  Only Phase 1 requirements (user stories and non-functional requirements).
 lifecycle, functional requirements, and non-functional requirements.
 6. How should I present non-functional requirements?
-- B. As detailed descriptions with measurable targets and testing methods.
+-  As detailed descriptions with measurable targets and testing methods.
+7. What is a "day" for the daily limit?
+-  The calendar day in the Africa/Cairo time zone.
+8. When an agent pays for a customer, whose wallet is charged?
+-  The customer's wallet; the agent receives the commission only.
 
 
 
