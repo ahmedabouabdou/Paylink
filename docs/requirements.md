@@ -204,6 +204,10 @@ lifecycle, functional requirements, and non-functional requirements.
 -  The calendar day in the Africa/Cairo time zone.
 8. When an agent pays for a customer, whose wallet is charged?
 -  The customer's wallet; the agent receives the commission only.
+9. Who searches payments and blocks accounts: the administrator or a support employee?
+-  The support employee; the administrator can do it too, plus manage billers and view statistics.
+10. Is a refund automatic or requested by the customer?
+-  Both; failed payments are refunded automatically, and completed payments only after the customer requests it and support approves.
 
 
 
