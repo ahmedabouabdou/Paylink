@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   Post,
@@ -28,19 +29,29 @@ export class WalletController {
     private readonly walletService: WalletService,
   ) {}
 
-  // Get wallet balance
+  private validateWalletRole(request: AuthenticatedRequest) {
+    if (!['CUSTOMER', 'AGENT'].includes(request.user.role)) {
+      throw new ForbiddenException(
+        'Only customers and agents can access wallet operations',
+      );
+    }
+  }
+
   @Get('balance')
   getBalance(@Req() request: AuthenticatedRequest) {
+    this.validateWalletRole(request);
+
     return this.walletService.getBalance(request.user.sub);
   }
 
-  // Simulate adding money to the wallet
   @Post('top-up')
   topUp(
     @Req() request: AuthenticatedRequest,
     @Body() dto: TopUpDto,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
+    this.validateWalletRole(request);
+
     if (
       !idempotencyKey ||
       !idempotencyKey.trim() ||

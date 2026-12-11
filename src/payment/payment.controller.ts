@@ -43,8 +43,17 @@ export class PaymentController {
       );
     }
 
+    if (!['CUSTOMER', 'AGENT'].includes(request.user.role)) {
+      throw new BadRequestException(
+        'Only customers and agents can create payments',
+      );
+    }
+
     return this.paymentService.createPayment(
-      request.user.sub,
+      {
+        accountId: request.user.sub,
+        role: request.user.role,
+      },
       dto,
       idempotencyKey.trim(),
     );

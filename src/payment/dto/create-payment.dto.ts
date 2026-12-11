@@ -1,6 +1,6 @@
-
 import {
   IsObject,
+  IsOptional,
   IsString,
   IsUUID,
   Matches,
@@ -29,4 +29,8 @@ export class CreatePaymentDto {
 
   @IsObject()
   customerInput!: CustomerInput;
+
+  @IsOptional()
+  @IsUUID()
+  customerAccountId?: string;
 }
