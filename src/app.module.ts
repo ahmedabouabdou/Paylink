@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
+import { WalletModule } from './wallet/wallet.module';
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -38,6 +39,7 @@ import { AddAccountCredentials1797000001000 }
 
     HealthModule,
     AuthModule,
+    WalletModule,
   ],
 })
 export class AppModule { }
