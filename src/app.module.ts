@@ -6,6 +6,7 @@ import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
 import { WalletModule } from './wallet/wallet.module';
 import { PaymentModule } from './payment/payment.module';
+import { BillerModule } from './biller/biller.module';
 
 import { CreatePayLinkDatabase1797000000000 } from './database/migrations/1797000000000-CreatePayLinkDatabase';
 import { AddAccountCredentials1797000001000 } from './database/migrations/1797000001000-AddAccountCredentials';
@@ -36,6 +37,7 @@ declare const process: {
     AuthModule,
     WalletModule,
     PaymentModule,
+    BillerModule,
   ],
 })
 export class AppModule {}
