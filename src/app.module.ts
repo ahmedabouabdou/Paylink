@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -7,9 +6,12 @@ import { AuthModule } from './auth/auth.module';
 import { WalletModule } from './wallet/wallet.module';
 import { PaymentModule } from './payment/payment.module';
 import { BillerModule } from './biller/biller.module';
+import { IntegrationModule } from './integration/integration.module';
 
 import { CreatePayLinkDatabase1797000000000 } from './database/migrations/1797000000000-CreatePayLinkDatabase';
 import { AddAccountCredentials1797000001000 } from './database/migrations/1797000001000-AddAccountCredentials';
+import { CreateBillerIntegrations1797000002000 } from './database/migrations/1797000002000-CreateBillerIntegrations';
+import { CreateBillerSubmissionJobs1797000003000 } from './database/migrations/1797000003000-CreateBillerSubmissionJobs';
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -27,6 +29,8 @@ declare const process: {
       migrations: [
         CreatePayLinkDatabase1797000000000,
         AddAccountCredentials1797000001000,
+        CreateBillerIntegrations1797000002000,
+        CreateBillerSubmissionJobs1797000003000,
       ],
       migrationsRun: true,
       retryAttempts: 10,
@@ -38,6 +42,7 @@ declare const process: {
     WalletModule,
     PaymentModule,
     BillerModule,
+    IntegrationModule,
   ],
 })
 export class AppModule {}

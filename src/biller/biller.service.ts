@@ -1,3 +1,4 @@
+
 import {
   Injectable,
   NotFoundException,
@@ -6,10 +7,12 @@ import {
 } from "@nestjs/common";
 import { DataSource } from "typeorm";
 
+import { UpsertBillerIntegrationDto } from "./dto/upsert-biller-integration.dto";
 import { CreateBillerDto } from "./dto/create-biller.dto";
 import { UpdateBillerDto } from "./dto/update-biller.dto";
 import { CreateBillerServiceDto } from "./dto/create-biller-service.dto";
 import { UpdateBillerServiceDto } from "./dto/update-biller-service.dto";
+import { CreateInputFieldDto } from "./dto/create-input-field.dto";
 
 @Injectable()
 export class BillerService {
@@ -46,7 +49,7 @@ export class BillerService {
     );
   }
 
-  // CUSTOMER: Get required input fields
+  // CUSTOMER: Get service input fields
   async getServiceInputFields(billerId: string, serviceId: string) {
     const services = await this.dataSource.query(
       `SELECT bs.id
@@ -104,6 +107,10 @@ export class BillerService {
       name: "name",
       category: "category",
     };
+
+    if (fields.some(([key]) => !allowedFields[key])) {
+      throw new BadRequestException("Invalid update field");
+    }
 
     const setClause = fields
       .map(([key], index) => `${allowedFields[key]} = $${index + 2}`)
@@ -202,9 +209,7 @@ export class BillerService {
     }
 
     const current = services[0];
-
     const newMin = dto.minAmount ?? Number(current.min_amount);
-
     const newMax = dto.maxAmount ?? Number(current.max_amount);
 
     if (newMin > newMax) {
@@ -218,6 +223,10 @@ export class BillerService {
       minAmount: "min_amount",
       maxAmount: "max_amount",
     };
+
+    if (fields.some(([key]) => !allowedFields[key])) {
+      throw new BadRequestException("Invalid update field");
+    }
 
     const setClause = fields
       .map(([key], index) => `${allowedFields[key]} = $${index + 3}`)
@@ -249,5 +258,68 @@ export class BillerService {
     }
 
     return result;
+  }
+
+  // ADMIN: Create service input field
+  async createInputField(
+    billerId: string,
+    serviceId: string,
+    dto: CreateInputFieldDto,
+  ) {
+    const services = await this.dataSource.query(
+      `SELECT bs.id
+       FROM biller_services bs
+       INNER JOIN billers b ON b.id = bs.biller_id
+       WHERE bs.id = $1
+         AND bs.biller_id = $2
+         AND bs.active = TRUE
+         AND b.active = TRUE`,
+      [serviceId, billerId],
+    );
+
+    if (services.length === 0) {
+      throw new NotFoundException("Service not found");
+    }
+
+    return this.dataSource.query(
+      `INSERT INTO input_fields
+       (service_id, name, label, pattern, required)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, service_id, name, label, pattern, required`,
+      [
+        serviceId,
+        dto.name,
+        dto.label,
+        dto.pattern ?? null,
+        dto.required ?? true,
+      ],
+    );
+  }
+    // ADMIN: Configure biller integration
+  async upsertBillerIntegration(
+    billerId: string,
+    dto: UpsertBillerIntegrationDto,
+  ) {
+    const billers = await this.dataSource.query(
+      `SELECT id FROM billers WHERE id = $1`,
+      [billerId],
+    );
+
+    if (billers.length === 0) {
+      throw new NotFoundException("Biller not found");
+    }
+
+    return this.dataSource.query(
+      `INSERT INTO biller_integrations
+       (biller_id, provider_code, active)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (biller_id)
+       DO UPDATE SET
+         provider_code = EXCLUDED.provider_code,
+         active = EXCLUDED.active,
+         updated_at = NOW()
+       RETURNING id, biller_id, provider_code, active`,
+      [billerId, dto.providerCode, dto.active],
+    );
   }
 }

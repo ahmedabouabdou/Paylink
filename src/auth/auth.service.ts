@@ -1,140 +1,191 @@
-
 import {
-    Injectable,
-    ConflictException,
-    UnauthorizedException,
-} from '@nestjs/common';
+  Injectable,
+  ConflictException,
+  UnauthorizedException,
+  InternalServerErrorException,
+} from "@nestjs/common";
 
-import { DataSource } from 'typeorm';
-import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcrypt';
+import { DataSource } from "typeorm";
+import { JwtService } from "@nestjs/jwt";
+import * as bcrypt from "bcrypt";
 
-import { RegisterDto } from './dto/register.dto';
-import { LoginDto } from './dto/login.dto';
+import { RegisterDto } from "./dto/register.dto";
+import { LoginDto } from "./dto/login.dto";
 
 @Injectable()
 export class AuthService {
-    constructor(
-        private readonly dataSource: DataSource,
-        private readonly jwtService: JwtService,
-    ) { }
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly jwtService: JwtService,
+  ) {}
 
-    // CUSTOMER REGISTRATION
-    async register(dto: RegisterDto) {
-        const passwordHash = await bcrypt.hash(dto.password, 12);
+  // CUSTOMER REGISTRATION
+  async register(dto: RegisterDto) {
+    const passwordHash = await bcrypt.hash(dto.password, 12);
 
-        try {
-            const account = await this.dataSource.transaction(
-                async (manager) => {
-                    const rows = await manager.query(
-                        `INSERT INTO accounts
-             (full_name, phone, email, password_hash, role, verification_level)
-             VALUES ($1, $2, $3, $4, 'CUSTOMER', 'BASIC')
-             RETURNING id, full_name, phone, email, role,
-                       verification_level, status, created_at`,
-                        [
-                            dto.fullName,
-                            dto.phone,
-                            dto.email ?? null,
-                            passwordHash,
-                        ],
-                    );
-
-                    const newAccount = rows[0];
-
-                    await manager.query(
-                        `INSERT INTO wallets (account_id, currency)
-             VALUES ($1, 'EGP')`,
-                        [newAccount.id],
-                    );
-
-                    return newAccount;
-                },
-            );
-
-            const accessToken = await this.jwtService.signAsync({
-                sub: account.id,
-                role: account.role,
-            });
-
-            return {
-                message: 'Customer registered successfully',
-                account,
-                wallet: { currency: 'EGP' },
-                accessToken,
-            };
-
-        } catch (error) {
-            if (
-                typeof error === 'object' &&
-                error !== null &&
-                'code' in error &&
-                error.code === '23505'
-            ) {
-                throw new ConflictException(
-                    'Phone number or email already exists',
-                );
-            }
-
-            throw error;
-        }
-    }
-
-    // CUSTOMER LOGIN
-    async login(dto: LoginDto) {
-        const rows = await this.dataSource.query(
-            `SELECT id, full_name, phone, role, password_hash,
-              verification_level, status
-       FROM accounts
-       WHERE phone = $1
-       LIMIT 1`,
-            [dto.phone],
+    try {
+      const account = await this.dataSource.transaction(async (manager) => {
+        const rows = await manager.query(
+          `
+                        INSERT INTO accounts (
+                            full_name,
+                            phone,
+                            email,
+                            password_hash,
+                            role,
+                            verification_level
+                        )
+                        VALUES ($1, $2, $3, $4, 'CUSTOMER', 'BASIC')
+                        RETURNING
+                            id,
+                            full_name,
+                            phone,
+                            email,
+                            role,
+                            verification_level,
+                            status,
+                            created_at
+                        `,
+          [
+            dto.fullName.trim(),
+            dto.phone.trim(),
+            dto.email?.trim().toLowerCase() || null,
+            passwordHash,
+          ],
         );
 
-        const account = rows[0];
+        const newAccount = rows[0];
 
-        if (!account) {
-            throw new UnauthorizedException('Invalid phone number or password');
-        }
-
-        const passwordMatches = await bcrypt.compare(
-            dto.password,
-            account.password_hash,
+        await manager.query(
+          `
+                        INSERT INTO wallets (account_id, currency)
+                        VALUES ($1, 'EGP')
+                        `,
+          [newAccount.id],
         );
 
-        if (!passwordMatches) {
-            throw new UnauthorizedException('Invalid phone number or password');
+        return newAccount;
+      });
+
+      const accessToken = await this.jwtService.signAsync({
+        sub: account.id,
+        role: account.role,
+      });
+
+      return {
+        message: "Customer registered successfully",
+        account,
+        wallet: {
+          currency: "EGP",
+        },
+        accessToken,
+      };
+    } catch (error: unknown) {
+      const dbError = error as {
+        code?: string;
+        constraint?: string;
+      };
+
+      if (dbError.code === "23505") {
+        if (dbError.constraint === "accounts_phone_key") {
+          throw new ConflictException(
+            "This phone number is already registered",
+          );
         }
 
-        if (
-            account.status === 'BLOCKED' &&
-            (!account.blocked_until ||
-                new Date(account.blocked_until).getTime() > Date.now())
-        ) {
-            throw new UnauthorizedException('Account is blocked');
+        if (dbError.constraint === "accounts_email_key") {
+          throw new ConflictException(
+            "This email address is already registered",
+          );
         }
 
-        if (account.status === 'BLOCKED') {
-            await this.dataSource.query(
-                `UPDATE accounts
-         SET status = 'ACTIVE', blocked_until = NULL
-         WHERE id = $1`,
-                [account.id],
-            );
-            account.status = 'ACTIVE';
-        }
+        console.error(
+          "Unexpected registration constraint:",
+          dbError.constraint,
+        );
 
-        const accessToken = await this.jwtService.signAsync({
-            sub: account.id,
-            role: account.role,
-        });
+        throw new ConflictException(
+          "A duplicate database value already exists",
+        );
+      }
 
-        delete account.password_hash;
-
-        return {
-            message: 'Login successful',
-            account,
-            accessToken,
-        };
+      throw error;
     }
+  }
+
+  // CUSTOMER LOGIN
+  async login(dto: LoginDto) {
+    const rows = await this.dataSource.query(
+      `
+            SELECT
+                id,
+                full_name,
+                phone,
+                role,
+                password_hash,
+                verification_level,
+                status,
+                blocked_until
+            FROM accounts
+            WHERE phone = $1
+            LIMIT 1
+            `,
+      [dto.phone.trim()],
+    );
+
+    const account = rows[0];
+
+    if (!account) {
+      throw new UnauthorizedException("Invalid phone number or password");
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      dto.password,
+      account.password_hash,
+    );
+
+    if (!passwordMatches) {
+      throw new UnauthorizedException("Invalid phone number or password");
+    }
+
+    if (account.status === "BLOCKED") {
+      const blockedUntil = account.blocked_until
+        ? new Date(account.blocked_until).getTime()
+        : null;
+
+      if (blockedUntil === null || blockedUntil > Date.now()) {
+        throw new UnauthorizedException("Account is blocked");
+      }
+
+      await this.dataSource.query(
+        `
+                UPDATE accounts
+                SET status = 'ACTIVE',
+                    blocked_until = NULL
+                WHERE id = $1
+                `,
+        [account.id],
+      );
+
+      account.status = "ACTIVE";
+    }
+
+    if (account.status !== "ACTIVE") {
+      throw new UnauthorizedException("Account is not active");
+    }
+
+    const accessToken = await this.jwtService.signAsync({
+      sub: account.id,
+      role: account.role,
+    });
+
+    delete account.password_hash;
+    delete account.blocked_until;
+
+    return {
+      message: "Login successful",
+      account,
+      accessToken,
+    };
+  }
 }
