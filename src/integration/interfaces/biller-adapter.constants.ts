@@ -1,0 +1,1 @@
+export const BILLER_ADAPTERS = 'BILLER_ADAPTERS';

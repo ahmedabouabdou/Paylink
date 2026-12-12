@@ -1,0 +1,29 @@
+﻿export type BillerSubmissionStatus =
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'PENDING'
+  | 'UNKNOWN';
+
+export interface BillerPaymentRequest {
+  paymentId: string;
+  paymentReference: string;
+  billerId: string;
+  serviceId: string;
+  amount: string;
+  customerInput: Record<string, string>;
+}
+
+export interface BillerSubmissionResult {
+  status: BillerSubmissionStatus;
+  billerReference?: string;
+  message?: string;
+  response?: Record<string, unknown>;
+}
+
+export interface BillerAdapter {
+  readonly providerCode: string;
+
+  submitPayment(
+    request: BillerPaymentRequest,
+  ): Promise<BillerSubmissionResult>;
+}
