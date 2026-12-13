@@ -2,7 +2,6 @@ import {
   Injectable,
   ConflictException,
   UnauthorizedException,
-  InternalServerErrorException,
 } from "@nestjs/common";
 
 import { DataSource } from "typeorm";

@@ -1,19 +1,36 @@
+
 import { Module } from '@nestjs/common';
 
 import { BILLER_ADAPTERS } from './interfaces/biller-adapter.constants';
-import { MockBillerAdapter } from './adapters/mock-biller.adapter';
+
+import { ElectroCoMockAdapter } from './adapters/electroco-mock.adapter';
+import { AquaCoMockAdapter } from './adapters/aquaco-mock.adapter';
+import { TopUpNetMockAdapter } from './adapters/topupnet-mock.adapter';
+
 import { BillerAdapterFactory } from './services/biller-adapter.factory';
 
 @Module({
   providers: [
-    MockBillerAdapter,
+    ElectroCoMockAdapter,
+    AquaCoMockAdapter,
+    TopUpNetMockAdapter,
 
     {
       provide: BILLER_ADAPTERS,
-      useFactory: (mockAdapter: MockBillerAdapter) => [
-        mockAdapter,
+      useFactory: (
+        electroCo: ElectroCoMockAdapter,
+        aquaCo: AquaCoMockAdapter,
+        topUpNet: TopUpNetMockAdapter,
+      ) => [
+        electroCo,
+        aquaCo,
+        topUpNet,
       ],
-      inject: [MockBillerAdapter],
+      inject: [
+        ElectroCoMockAdapter,
+        AquaCoMockAdapter,
+        TopUpNetMockAdapter,
+      ],
     },
 
     BillerAdapterFactory,
