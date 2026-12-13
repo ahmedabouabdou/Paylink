@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module';
@@ -8,11 +7,14 @@ import { PaymentController } from './payment.controller';
 import { PaymentService } from './payment.service';
 import { FeeCalculatorService } from './fee-calculator.service';
 import { PaymentStatusService } from './payment-status.service';
+import { IntegrationModule } from '../integration/integration.module';
+
 
 @Module({
   imports: [
     AuthModule,
     WalletModule,
+    IntegrationModule,
   ],
   controllers: [
     PaymentController,
@@ -27,4 +29,4 @@ import { PaymentStatusService } from './payment-status.service';
     PaymentStatusService,
   ],
 })
-export class PaymentModule {}
+export class PaymentModule { }
