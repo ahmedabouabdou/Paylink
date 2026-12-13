@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { WalletModule } from '../wallet/wallet.module';
 
+import { BillInquiryService } from './bill-inquiry.service';
 import { PaymentController } from './payment.controller';
 import { PaymentService } from './payment.service';
 import { FeeCalculatorService } from './fee-calculator.service';
@@ -23,6 +24,7 @@ import { IntegrationModule } from '../integration/integration.module';
     PaymentService,
     FeeCalculatorService,
     PaymentStatusService,
+    BillInquiryService,
   ],
   exports: [
     FeeCalculatorService,
