@@ -1,12 +1,20 @@
-
 import {
     BillerAdapter,
+    BillerInquiryRequest,
+    BillInfo,
     BillerPaymentRequest,
     BillerSubmissionResult,
 } from '../interfaces/biller-adapter.interface';
 
 export class ElectroCoMockAdapter implements BillerAdapter {
     readonly providerCode = 'ELECTROCO';
+
+    async inquire(request: BillerInquiryRequest): Promise<BillInfo> {
+        return {
+            amountDue: '125.50',
+            billerReference: `ECO-${request.serviceId}`,
+        };
+    }
 
     async submitPayment(
         request: BillerPaymentRequest,
