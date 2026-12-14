@@ -30,9 +30,39 @@ describe('PaymentStatusService', () => {
     status: 'SentToBiller',
   };
 
+  let currentPayment: typeof payment | undefined;
+
+  const customer = {
+    account_id: 'customer-123',
+    phone: '01000000000',
+  };
+
   beforeEach(async () => {
+    currentPayment = { ...payment };
+
     manager = {
-      query: jest.fn(),
+      query: jest.fn().mockImplementation(
+        async (sql: string) => {
+          // Mock the customer lookup used by payment notifications.
+          if (
+            sql.includes('INNER JOIN accounts') &&
+            sql.includes('notifications') === false
+          ) {
+            return [customer];
+          }
+
+          // Mock the payment row locked by the transaction.
+          if (
+            sql.includes('FROM payments') &&
+            sql.includes('FOR UPDATE')
+          ) {
+            return currentPayment ? [currentPayment] : [];
+          }
+
+          // UPDATE, INSERT history and notification queries.
+          return undefined;
+        },
+      ),
     };
 
     dataSource = {
@@ -67,7 +97,7 @@ describe('PaymentStatusService', () => {
   });
 
   it('throws when the payment does not exist', async () => {
-    manager.query.mockResolvedValueOnce([]);
+    currentPayment = undefined;
 
     await expect(
       service.completePayment('missing-payment'),
@@ -75,11 +105,6 @@ describe('PaymentStatusService', () => {
   });
 
   it('keeps funds held when payment becomes Unknown', async () => {
-    manager.query
-      .mockResolvedValueOnce([payment])
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined);
-
     const result = await service.markUnknown(
       payment.id,
       'Biller timed out',
@@ -95,11 +120,6 @@ describe('PaymentStatusService', () => {
   });
 
   it('captures held funds when the biller confirms payment', async () => {
-    manager.query
-      .mockResolvedValueOnce([payment])
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined);
-
     const result = await service.completePayment(
       payment.id,
       'BILLER-REF-123',
@@ -119,16 +139,41 @@ describe('PaymentStatusService', () => {
       .not.toHaveBeenCalled();
   });
 
+  it('queues SMS and PUSH notifications after successful payment', async () => {
+    await service.completePayment(payment.id);
+
+    const notificationQueries = manager.query.mock.calls.filter(
+      ([sql]) =>
+        typeof sql === 'string' &&
+        sql.includes('INSERT INTO notifications'),
+    );
+
+    expect(notificationQueries).toHaveLength(2);
+
+    expect(notificationQueries[0][1]).toEqual([
+      customer.account_id,
+      payment.id,
+      'SMS',
+      customer.phone,
+      'PAYMENT_COMPLETED',
+      expect.stringContaining('completed successfully'),
+    ]);
+
+    expect(notificationQueries[1][1]).toEqual([
+      customer.account_id,
+      payment.id,
+      'PUSH',
+      customer.account_id,
+      'PAYMENT_COMPLETED',
+      expect.stringContaining('completed successfully'),
+    ]);
+  });
+
   it('credits 40% commission to the agent after successful payment', async () => {
-    const agentPayment = {
+    currentPayment = {
       ...payment,
       agent_account_id: 'agent-123',
     };
-
-    manager.query
-      .mockResolvedValueOnce([agentPayment])
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined);
 
     const result = await service.completePayment(
       payment.id,
@@ -150,11 +195,6 @@ describe('PaymentStatusService', () => {
   });
 
   it('does not credit commission for a customer payment', async () => {
-    manager.query
-      .mockResolvedValueOnce([payment])
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined);
-
     await service.completePayment(payment.id);
 
     expect(walletService.creditAgentCommission)
@@ -162,12 +202,10 @@ describe('PaymentStatusService', () => {
   });
 
   it('releases held funds when a failed payment is refunded', async () => {
-    manager.query
-      .mockResolvedValueOnce([
-        { ...payment, status: 'Failed' },
-      ])
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined);
+    currentPayment = {
+      ...payment,
+      status: 'Failed',
+    };
 
     const result = await service.refundFailedPayment(
       payment.id,
@@ -185,14 +223,54 @@ describe('PaymentStatusService', () => {
       );
   });
 
-  it('does not create duplicate charges for repeated completion', async () => {
-    manager.query.mockResolvedValueOnce([
-      { ...payment, status: 'Completed' },
+  it('queues SMS and PUSH notifications when a payment fails', async () => {
+    const result = await service.failPayment(
+      payment.id,
+      'Biller rejected payment',
+    );
+
+    expect(result.status).toBe('Refunded');
+
+    expect(walletService.releaseHeldFunds)
+      .toHaveBeenCalledTimes(1);
+
+    const notificationQueries = manager.query.mock.calls.filter(
+      ([sql]) =>
+        typeof sql === 'string' &&
+        sql.includes('INSERT INTO notifications'),
+    );
+
+    expect(notificationQueries).toHaveLength(2);
+
+    expect(notificationQueries[0][1]).toEqual([
+      customer.account_id,
+      payment.id,
+      'SMS',
+      customer.phone,
+      'PAYMENT_FAILED',
+      expect.stringContaining('Biller rejected payment'),
     ]);
+
+    expect(notificationQueries[1][1]).toEqual([
+      customer.account_id,
+      payment.id,
+      'PUSH',
+      customer.account_id,
+      'PAYMENT_FAILED',
+      expect.stringContaining('Biller rejected payment'),
+    ]);
+  });
+
+  it('does not create duplicate charges for repeated completion', async () => {
+    currentPayment = {
+      ...payment,
+      status: 'Completed',
+    };
 
     const result = await service.completePayment(payment.id);
 
     expect(result.status).toBe('Completed');
+
     expect(result.message).toBe(
       'Payment already has this status',
     );
@@ -207,9 +285,10 @@ describe('PaymentStatusService', () => {
   });
 
   it('rejects an invalid status transition', async () => {
-    manager.query.mockResolvedValueOnce([
-      { ...payment, status: 'Initiated' },
-    ]);
+    currentPayment = {
+      ...payment,
+      status: 'Initiated',
+    };
 
     await expect(
       service.completePayment(payment.id),

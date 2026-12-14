@@ -23,6 +23,11 @@ type LedgerAction = 'NONE' | 'CAPTURE' | 'RELEASE';
 
 type BillerResponse = Record<string, unknown>;
 
+type NotificationCustomer = {
+  account_id: string;
+  phone: string;
+};
+
 function moneyToCents(amount: string): bigint {
   if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
     throw new BadRequestException('Invalid payment amount');
@@ -57,17 +62,92 @@ function calculateAgentCommission(feeAmount: string): string {
 
 @Injectable()
 export class PaymentStatusService {
-  constructor(
-    private readonly dataSource: DataSource,
-    private readonly walletService: WalletService,
-  ) {}
-
   private readonly allowedTransitions: Record<string, string[]> = {
     FundsHeld: ['SentToBiller'],
     SentToBiller: ['Completed', 'Failed', 'Unknown'],
     Unknown: ['Completed', 'Failed'],
     Failed: ['Refunded'],
   };
+
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly walletService: WalletService,
+  ) {}
+
+  /**
+   * Queue SMS and PUSH notifications inside the payment transaction.
+   * The notification worker delivers them separately.
+   */
+  private async queuePaymentNotifications(
+    manager: EntityManager,
+    paymentId: string,
+    outcome: 'COMPLETED' | 'FAILED',
+    reason: string,
+  ): Promise<void> {
+    const rows: NotificationCustomer[] = await manager.query(
+      `
+      SELECT
+        a.id AS account_id,
+        a.phone
+      FROM payments p
+      INNER JOIN accounts a
+        ON a.id = p.customer_account_id
+      WHERE p.id = $1
+      `,
+      [paymentId],
+    );
+
+    if (!rows || rows.length === 0) {
+      throw new NotFoundException(
+        'Customer account for payment notification was not found',
+      );
+    }
+
+    const customer = rows[0];
+
+    const message =
+      outcome === 'COMPLETED'
+        ? `Your PayLink payment ${paymentId} has been completed successfully.`
+        : `Your PayLink payment ${paymentId} has failed. Reason: ${reason}`;
+
+    const notifications = [
+      {
+        channel: 'SMS',
+        recipient: customer.phone,
+      },
+      {
+        channel: 'PUSH',
+        recipient: customer.account_id,
+      },
+    ];
+
+    for (const notification of notifications) {
+      await manager.query(
+        `
+        INSERT INTO notifications (
+          account_id,
+          payment_id,
+          channel,
+          recipient,
+          template_key,
+          message,
+          status,
+          attempts,
+          max_attempts
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', 0, 4)
+        `,
+        [
+          customer.account_id,
+          paymentId,
+          notification.channel,
+          notification.recipient,
+          `PAYMENT_${outcome}`,
+          message,
+        ],
+      );
+    }
+  }
 
   async markSentToBiller(paymentId: string) {
     return this.transition(
@@ -174,7 +254,7 @@ export class PaymentStatusService {
         );
       }
 
-      // Release the held funds atomically with the status change.
+      // Release held funds atomically with the status change.
       await this.walletService.releaseHeldFunds(
         manager,
         payment.wallet_id,
@@ -199,6 +279,14 @@ export class PaymentStatusService {
         'Failed',
         'Refunded',
         `Held funds released: ${safeReason}`,
+      );
+
+      // Queue failure notifications after recording the refund.
+      await this.queuePaymentNotifications(
+        manager,
+        payment.id,
+        'FAILED',
+        safeReason,
       );
 
       return {
@@ -274,7 +362,7 @@ export class PaymentStatusService {
       [paymentId],
     );
 
-    if (rows.length === 0) {
+    if (!rows || rows.length === 0) {
       throw new NotFoundException(
         'Payment was not found',
       );
@@ -402,6 +490,16 @@ export class PaymentStatusService {
         newStatus,
         reason,
       );
+
+      // Queue notifications only when payment becomes Completed.
+      if (newStatus === 'Completed') {
+        await this.queuePaymentNotifications(
+          manager,
+          payment.id,
+          'COMPLETED',
+          reason,
+        );
+      }
 
       return {
         paymentId: payment.id,
