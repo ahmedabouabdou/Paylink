@@ -7,6 +7,9 @@ import { WalletModule } from './wallet/wallet.module';
 import { PaymentModule } from './payment/payment.module';
 import { BillerModule } from './biller/biller.module';
 import { IntegrationModule } from './integration/integration.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { ReconciliationModule } from './reconciliation/reconciliation.module';
+import { ScheduleModule } from '@nestjs/schedule';
 
 import { CreatePayLinkDatabase1797000000000 } from './database/migrations/1797000000000-CreatePayLinkDatabase';
 import { AddAccountCredentials1797000001000 } from './database/migrations/1797000001000-AddAccountCredentials';
@@ -43,6 +46,9 @@ declare const process: {
     PaymentModule,
     BillerModule,
     IntegrationModule,
+    NotificationsModule,
+    ReconciliationModule,
+    ScheduleModule.forRoot(),
   ],
 })
 export class AppModule {}
