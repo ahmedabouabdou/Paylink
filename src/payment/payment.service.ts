@@ -13,6 +13,8 @@ import { createHash, randomUUID } from 'crypto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { FeeCalculatorService } from './fee-calculator.service';
 import { WalletService } from '../wallet/wallet.service';
+import { BillerSubmissionService } from './biller-submission.service';
+import { BillerPaymentRequest } from '../integration/interfaces/biller-adapter.interface';
 
 type PaymentRequester = {
   accountId: string;
@@ -34,6 +36,8 @@ type ServiceRow = {
   max_amount: string;
   service_active: boolean;
   biller_active: boolean;
+  provider_code: string | null;
+  integration_active: boolean | null;
 };
 
 type AccountRow = {
@@ -73,6 +77,7 @@ export class PaymentService {
     private readonly dataSource: DataSource,
     private readonly feeCalculator: FeeCalculatorService,
     private readonly walletService: WalletService,
+    private readonly billerSubmissionService: BillerSubmissionService,
   ) {}
 
   private validatePaymentAmount(
@@ -157,7 +162,7 @@ export class PaymentService {
     requesterAccountId: string,
     idempotencyKey: string,
     requestHash: string,
-  ) {
+  ): Promise<Record<string, unknown> | null> {
     const rows: ExistingIdempotencyRow[] =
       await this.dataSource.query(
         `
@@ -398,6 +403,85 @@ export class PaymentService {
     return response;
   }
 
+  /**
+   * Submit a payment after the wallet-hold transaction commits, then persist
+   * the final or intermediate biller result for idempotent replay.
+   */
+  private async submitAndSaveIdempotencyResponse(
+    requesterAccountId: string,
+    idempotencyKey: string,
+    request: BillerPaymentRequest,
+    initialResponse: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const submissionResult =
+      await this.billerSubmissionService.submitPayment(request);
+
+    const response: Record<string, unknown> = {
+      ...initialResponse,
+      ...submissionResult,
+    };
+
+    await this.dataSource.query(
+      `
+      UPDATE idempotency_records
+      SET response_body = $3
+      WHERE account_id = $1
+        AND idempotency_key = $2
+      `,
+      [
+        requesterAccountId,
+        idempotencyKey,
+        JSON.stringify(response),
+      ],
+    );
+
+    return response;
+  }
+
+  /**
+   * A request can be replayed after the payment transaction committed but
+   * before the biller result was persisted. The submission job's atomic
+   * QUEUED -> SUBMITTING update prevents a second provider submission.
+   */
+  private async replayExistingResponse(
+    existingResponse: Record<string, unknown>,
+    requesterAccountId: string,
+    dto: PaymentRequestDto,
+    idempotencyKey: string,
+  ): Promise<Record<string, unknown>> {
+    if (existingResponse.status !== 'FundsHeld') {
+      return existingResponse;
+    }
+
+    const paymentId = existingResponse.paymentId;
+    const paymentReference = existingResponse.reference;
+    const amount = existingResponse.billAmount;
+
+    if (
+      typeof paymentId !== 'string' ||
+      typeof paymentReference !== 'string' ||
+      typeof amount !== 'string'
+    ) {
+      throw new ConflictException(
+        'The saved payment response is incomplete and cannot be submitted',
+      );
+    }
+
+    return this.submitAndSaveIdempotencyResponse(
+      requesterAccountId,
+      idempotencyKey,
+      {
+        paymentId,
+        paymentReference,
+        billerId: dto.billerId,
+        serviceId: dto.serviceId,
+        amount,
+        customerInput: dto.customerInput,
+      },
+      existingResponse,
+    );
+  }
+
   async createPayment(
     requester: PaymentRequester,
     dto: PaymentRequestDto,
@@ -425,11 +509,28 @@ export class PaymentService {
     );
 
     if (existingResponse) {
-      return existingResponse;
+      return this.replayExistingResponse(
+        existingResponse,
+        requester.accountId,
+        dto,
+        idempotencyKey,
+      );
     }
 
+    type CreatedPaymentResponse = {
+      paymentId: string;
+      reference: string;
+      status: string;
+      billAmount: string;
+      feeAmount: string;
+      totalAmount: string;
+      [key: string]: unknown;
+    };
+
+    let createdPayment: CreatedPaymentResponse;
+
     try {
-      return await this.dataSource.transaction(async (manager) => {
+      createdPayment = await this.dataSource.transaction(async (manager) => {
         // Reserve the request key for the authenticated requester.
         await manager.query(
           `
@@ -457,9 +558,12 @@ export class PaymentService {
             s.min_amount::text,
             s.max_amount::text,
             s.active AS service_active,
-            b.active AS biller_active
+            b.active AS biller_active,
+            bi.provider_code,
+            bi.active AS integration_active
           FROM biller_services s
           INNER JOIN billers b ON b.id = s.biller_id
+          LEFT JOIN biller_integrations bi ON bi.biller_id = b.id
           WHERE s.id = $1
             AND b.id = $2
           FOR SHARE OF s, b
@@ -478,6 +582,12 @@ export class PaymentService {
         if (!service.service_active || !service.biller_active) {
           throw new BadRequestException(
             'Biller service is not active',
+          );
+        }
+
+        if (!service.provider_code || !service.integration_active) {
+          throw new ConflictException(
+            'No active integration configured for this biller',
           );
         }
 
@@ -781,6 +891,20 @@ export class PaymentService {
           [paymentId],
         );
 
+        // The job is created only after funds are successfully held.
+        // It is committed atomically with the payment and wallet ledger.
+        await manager.query(
+          `
+          INSERT INTO biller_submission_jobs (
+            payment_id,
+            provider_code,
+            status
+          )
+          VALUES ($1, $2, 'QUEUED')
+          `,
+          [paymentId, service.provider_code],
+        );
+
         const balanceRows = await manager.query(
           `
           SELECT COALESCE(SUM(amount), 0)::text AS available
@@ -821,6 +945,7 @@ export class PaymentService {
 
         return response;
       });
+
     } catch (error: unknown) {
       const dbError = error as { code?: string };
 
@@ -832,11 +957,35 @@ export class PaymentService {
         );
 
         if (existingResponse) {
-          return existingResponse;
+          return this.replayExistingResponse(
+            existingResponse,
+            requester.accountId,
+            dto,
+            idempotencyKey,
+          );
         }
       }
 
       throw error;
     }
+
+    // The database transaction has committed. Only now contact the biller.
+    if (createdPayment.status !== 'FundsHeld') {
+      return createdPayment;
+    }
+
+    return this.submitAndSaveIdempotencyResponse(
+      requester.accountId,
+      idempotencyKey,
+      {
+        paymentId: createdPayment.paymentId,
+        paymentReference: createdPayment.reference,
+        billerId: dto.billerId,
+        serviceId: dto.serviceId,
+        amount: createdPayment.billAmount,
+        customerInput: dto.customerInput,
+      },
+      createdPayment,
+    );
   }
 }

@@ -9,7 +9,7 @@ import { PaymentService } from './payment.service';
 import { FeeCalculatorService } from './fee-calculator.service';
 import { PaymentStatusService } from './payment-status.service';
 import { IntegrationModule } from '../integration/integration.module';
-
+import { BillerSubmissionService } from './biller-submission.service';
 
 @Module({
   imports: [
@@ -25,6 +25,7 @@ import { IntegrationModule } from '../integration/integration.module';
     FeeCalculatorService,
     PaymentStatusService,
     BillInquiryService,
+    BillerSubmissionService,
   ],
   exports: [
     FeeCalculatorService,
