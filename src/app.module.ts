@@ -11,6 +11,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { ReconciliationModule } from './reconciliation/reconciliation.module';
 import { ScheduleModule } from '@nestjs/schedule';
 
+import { AddRequeryColumns1797000004000 } from './database/migrations/1797000004000-AddRequeryColumns';
 import { CreatePayLinkDatabase1797000000000 } from './database/migrations/1797000000000-CreatePayLinkDatabase';
 import { AddAccountCredentials1797000001000 } from './database/migrations/1797000001000-AddAccountCredentials';
 import { CreateBillerIntegrations1797000002000 } from './database/migrations/1797000002000-CreateBillerIntegrations';
@@ -34,6 +35,7 @@ declare const process: {
         AddAccountCredentials1797000001000,
         CreateBillerIntegrations1797000002000,
         CreateBillerSubmissionJobs1797000003000,
+        AddRequeryColumns1797000004000,
       ],
       migrationsRun: true,
       retryAttempts: 10,
@@ -51,4 +53,4 @@ declare const process: {
     ScheduleModule.forRoot(),
   ],
 })
-export class AppModule {}
+export class AppModule { }

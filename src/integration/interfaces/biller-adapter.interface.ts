@@ -4,6 +4,11 @@
   | 'PENDING'
   | 'UNKNOWN';
 
+export interface BillerStatusRequest {
+  paymentReference: string;
+  billerReference?: string;
+}
+
 export interface BillerInquiryRequest {
   billerId: string;
   serviceId: string;
@@ -33,7 +38,9 @@ export interface BillerSubmissionResult {
 
 export interface BillerAdapter {
   readonly providerCode: string;
-
+  queryStatus(
+    request: BillerStatusRequest,
+  ): Promise<BillerSubmissionResult>;
   inquire(request: BillerInquiryRequest): Promise<BillInfo>;
 
   submitPayment(
