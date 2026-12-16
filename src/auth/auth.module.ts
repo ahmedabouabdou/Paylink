@@ -4,13 +4,12 @@ import { JwtModule } from "@nestjs/jwt";
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { JwtAuthGuard } from "./jwt-auth.guard";
+import { getJwtSecret } from "./jwt-secret";
 
 @Module({
   imports: [
     JwtModule.register({
-      secret:
-        process.env.JWT_SECRET ||
-        "local-development-only-secret-change-before-deployment",
+      secret: getJwtSecret(),
       signOptions: {
         expiresIn: "1h",
       },
