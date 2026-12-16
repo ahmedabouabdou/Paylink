@@ -2,7 +2,8 @@ import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module';
 import { WalletModule } from '../wallet/wallet.module';
-
+import { CallbackController } from './callback.controller';
+import { TopUpNetCallbackService } from './topupnet-callback.service';
 import { BillInquiryService } from './bill-inquiry.service';
 import { PaymentController } from './payment.controller';
 import { PaymentService } from './payment.service';
@@ -19,6 +20,7 @@ import { BillerSubmissionService } from './biller-submission.service';
   ],
   controllers: [
     PaymentController,
+    CallbackController,
   ],
   providers: [
     PaymentService,
@@ -26,6 +28,7 @@ import { BillerSubmissionService } from './biller-submission.service';
     PaymentStatusService,
     BillInquiryService,
     BillerSubmissionService,
+    TopUpNetCallbackService,
   ],
   exports: [
     FeeCalculatorService,

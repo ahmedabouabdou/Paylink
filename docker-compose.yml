@@ -23,9 +23,23 @@ services:
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-change_me}@db:5432/${POSTGRES_DB:-paylink}
       JWT_SECRET: ${JWT_SECRET}
+      ELECTROCO_URL: http://mock-billers:4001
+      AQUACO_URL: http://mock-billers:4002
+      TOPUPNET_URL: http://mock-billers:4003
     depends_on:
       db:
         condition: service_healthy
+      mock-billers:
+        condition: service_healthy
+
+  mock-billers:
+    build: ./mock-billers
+    ports:
+      - "4001:4001"
+      - "4002:4002"
+      - "4003:4003"
+    environment:
+      TOPUPNET_CALLBACK_URL: http://app:3000/callbacks/topupnet
 
 volumes:
   db-data:
