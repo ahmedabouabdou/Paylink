@@ -8,6 +8,15 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiHeader,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PaymentService } from './payment.service';
@@ -22,16 +31,23 @@ type AuthenticatedRequest = {
   };
 };
 
+@ApiTags('Payments')
+@ApiBearerAuth('JWT-auth')
 @Controller('payments')
 @UseGuards(JwtAuthGuard)
 export class PaymentController {
   constructor(
     private readonly paymentService: PaymentService,
     private readonly billInquiryService: BillInquiryService,
-  ) { }
-
+  ) {}
 
   @Post('inquiry')
+  @ApiOperation({ summary: 'Inquire about a bill' })
+  @ApiCreatedResponse({ description: 'Bill inquiry processed successfully' })
+  @ApiBadRequestResponse({
+    description: 'Invalid request or unsupported account role',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
   inquire(
     @Req() request: AuthenticatedRequest,
     @Body() dto: BillInquiryDto,
@@ -44,8 +60,19 @@ export class PaymentController {
 
     return this.billInquiryService.inquire(dto);
   }
-  
+
   @Post()
+  @ApiOperation({ summary: 'Create a payment' })
+  @ApiHeader({
+    name: 'idempotency-key',
+    required: true,
+    description: 'Unique key to prevent duplicate payment requests (maximum 150 characters)',
+  })
+  @ApiCreatedResponse({ description: 'Payment created successfully' })
+  @ApiBadRequestResponse({
+    description: 'Invalid payment data, missing idempotency key, or unsupported role',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
   createPayment(
     @Req() request: AuthenticatedRequest,
     @Body() dto: CreatePaymentDto,
