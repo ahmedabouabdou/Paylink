@@ -6,35 +6,39 @@ import {
     BillerSubmissionResult,
     BillerStatusRequest,
 } from '../interfaces/biller-adapter.interface';
+import { billerUrl, fetchWithTimeout, postJson, readJson } from './http';
+
+type ElectroCoResponse = {
+    status?: string;
+    reference?: string;
+    amountDue?: string;
+};
 
 export class ElectroCoMockAdapter implements BillerAdapter {
     readonly providerCode = 'ELECTROCO';
-
+    private readonly baseUrl = billerUrl('ELECTROCO_URL', 4001);
 
     async inquire(request: BillerInquiryRequest): Promise<BillInfo> {
-        return {
-            amountDue: '125.50',
-            billerReference: `ECO-${request.serviceId}`,
-        };
+        const data = await readJson<ElectroCoResponse>(
+            await postJson(`${this.baseUrl}/inquiry`, request),
+        );
+        return { amountDue: data.amountDue!, billerReference: data.reference! };
     }
 
     async submitPayment(
         request: BillerPaymentRequest,
     ): Promise<BillerSubmissionResult> {
-        return {
-            status: 'COMPLETED',
-            billerReference: `ECO-${request.paymentReference}`,
-            message: 'ElectroCo payment confirmed',
-            response: {
-                provider: 'ELECTROCO',
-                protocol: 'REST/JSON',
-                paymentId: request.paymentId,
-                amount: request.amount,
-                result: 'SUCCESS',
-            },
-        };
+        const data = await readJson<ElectroCoResponse>(
+            await postJson(`${this.baseUrl}/payments`, request),
+        );
+        const response = { provider: 'ELECTROCO', ...data };
 
+        if (data.status === 'SUCCESS') {
+            return { status: 'COMPLETED', billerReference: data.reference, response };
+        }
+        return { status: 'UNKNOWN', message: 'ElectroCo has no confirmed result yet', response };
     }
+
     async queryStatus(
         request: BillerStatusRequest,
     ): Promise<BillerSubmissionResult> {
