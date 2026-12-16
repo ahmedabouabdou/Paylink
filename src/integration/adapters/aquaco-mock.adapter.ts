@@ -4,6 +4,7 @@ import {
   BillInfo,
   BillerPaymentRequest,
   BillerSubmissionResult,
+  BillerStatusRequest,
 } from '../interfaces/biller-adapter.interface';
 
 export class AquaCoMockAdapter implements BillerAdapter {
@@ -16,6 +17,37 @@ export class AquaCoMockAdapter implements BillerAdapter {
     };
   }
 
+  async queryStatus(
+    request: BillerStatusRequest,
+  ): Promise<BillerSubmissionResult> {
+    const res = await this.post(
+      '/status',
+      `<Request><PaymentReference>${escapeXml(request.paymentReference)}</PaymentReference></Request>`,
+    );
+    const xml = await res.text();
+    const code = tag(xml, 'Code');
+    const response = {
+      provider: 'AQUACO',
+      requery: true,
+      code,
+      message: tag(xml, 'Message'),
+    };
+
+    if (code === '00') {
+      return {
+        status: 'COMPLETED',
+        billerReference: tag(xml, 'Reference'),
+        message: 'AquaCo confirmed the payment on re-query',
+        response,
+      };
+    }
+
+    return {
+      status: 'UNKNOWN',
+      message: `AquaCo has no confirmed result yet (code ${code})`,
+      response,
+    };
+  }
   async submitPayment(
     request: BillerPaymentRequest,
   ): Promise<BillerSubmissionResult> {

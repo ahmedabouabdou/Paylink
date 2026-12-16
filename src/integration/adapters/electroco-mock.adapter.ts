@@ -4,10 +4,12 @@ import {
     BillInfo,
     BillerPaymentRequest,
     BillerSubmissionResult,
+    BillerStatusRequest,
 } from '../interfaces/biller-adapter.interface';
 
 export class ElectroCoMockAdapter implements BillerAdapter {
     readonly providerCode = 'ELECTROCO';
+
 
     async inquire(request: BillerInquiryRequest): Promise<BillInfo> {
         return {
@@ -30,6 +32,30 @@ export class ElectroCoMockAdapter implements BillerAdapter {
                 amount: request.amount,
                 result: 'SUCCESS',
             },
+        };
+
+    }
+    async queryStatus(
+        request: BillerStatusRequest,
+    ): Promise<BillerSubmissionResult> {
+        const res = await fetchWithTimeout(
+            `${this.baseUrl}/payments/${encodeURIComponent(request.paymentReference)}`,
+        );
+        const data = (await res.json().catch(() => ({}))) as ElectroCoResponse;
+
+        if (res.ok && data.status === 'SUCCESS') {
+            return {
+                status: 'COMPLETED',
+                billerReference: data.reference,
+                message: 'ElectroCo confirmed the payment on re-query',
+                response: { provider: 'ELECTROCO', requery: true, ...data },
+            };
+        }
+
+        return {
+            status: 'UNKNOWN',
+            message: `ElectroCo has no confirmed result yet (HTTP ${res.status})`,
+            response: { provider: 'ELECTROCO', requery: true, ...data },
         };
     }
 }

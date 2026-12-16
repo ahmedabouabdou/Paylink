@@ -11,6 +11,8 @@ import { FeeCalculatorService } from './fee-calculator.service';
 import { PaymentStatusService } from './payment-status.service';
 import { IntegrationModule } from '../integration/integration.module';
 import { BillerSubmissionService } from './biller-submission.service';
+import { UnknownRequeryService } from './unknown-requery.service';
+import { UnknownRequeryWorker } from './unknown-requery.worker';
 
 @Module({
   imports: [
@@ -29,6 +31,8 @@ import { BillerSubmissionService } from './biller-submission.service';
     BillInquiryService,
     BillerSubmissionService,
     TopUpNetCallbackService,
+    UnknownRequeryService,
+    UnknownRequeryWorker,
   ],
   exports: [
     FeeCalculatorService,

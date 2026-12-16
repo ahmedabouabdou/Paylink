@@ -4,6 +4,7 @@ import {
     BillInfo,
     BillerPaymentRequest,
     BillerSubmissionResult,
+    BillerStatusRequest,
 } from '../interfaces/biller-adapter.interface';
 
 export class TopUpNetMockAdapter implements BillerAdapter {
@@ -15,7 +16,23 @@ export class TopUpNetMockAdapter implements BillerAdapter {
             billerReference: `TOPUP-${request.serviceId}`,
         };
     }
+    async queryStatus(
+        request: BillerStatusRequest,
+    ): Promise<BillerSubmissionResult> {
+        const res = await fetchWithTimeout(
+            `${this.baseUrl}/topup/${encodeURIComponent(request.paymentReference)}`,
+        );
+        const data = (await res.json().catch(() => ({}))) as TopUpNetResponse;
+        const response = { provider: 'TOPUPNET', requery: true, ...data };
 
+        if (data.status === 'SUCCESS') {
+            return { status: 'COMPLETED', billerReference: data.reference, response };
+        }
+        if (data.status === 'FAILED') {
+            return { status: 'FAILED', message: 'TopUpNet reports the top-up failed', response };
+        }
+        return { status: 'UNKNOWN', message: 'TopUpNet has no final result yet', response };
+    }
     async submitPayment(
         request: BillerPaymentRequest,
     ): Promise<BillerSubmissionResult> {
