@@ -10,6 +10,17 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { WalletService } from './wallet.service';
@@ -22,6 +33,8 @@ type AuthenticatedRequest = {
   };
 };
 
+@ApiTags('Wallet')
+@ApiBearerAuth('JWT-auth')
 @Controller('wallet')
 @UseGuards(JwtAuthGuard)
 export class WalletController {
@@ -38,6 +51,10 @@ export class WalletController {
   }
 
   @Get('balance')
+  @ApiOperation({ summary: 'Get current wallet balance' })
+  @ApiOkResponse({ description: 'Wallet balance returned successfully' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
+  @ApiForbiddenResponse({ description: 'Unsupported account role' })
   getBalance(@Req() request: AuthenticatedRequest) {
     this.validateWalletRole(request);
 
@@ -45,6 +62,18 @@ export class WalletController {
   }
 
   @Post('top-up')
+  @ApiOperation({ summary: 'Top up the wallet' })
+  @ApiHeader({
+    name: 'idempotency-key',
+    required: true,
+    description: 'Unique key to prevent duplicate top-up requests (maximum 150 characters)',
+  })
+  @ApiCreatedResponse({ description: 'Wallet topped up successfully' })
+  @ApiBadRequestResponse({
+    description: 'Invalid amount or missing/invalid idempotency key',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
+  @ApiForbiddenResponse({ description: 'Unsupported account role' })
   topUp(
     @Req() request: AuthenticatedRequest,
     @Body() dto: TopUpDto,
