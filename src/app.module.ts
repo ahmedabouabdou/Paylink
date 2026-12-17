@@ -17,6 +17,8 @@ import { CreatePayLinkDatabase1797000000000 } from './database/migrations/179700
 import { AddAccountCredentials1797000001000 } from './database/migrations/1797000001000-AddAccountCredentials';
 import { CreateBillerIntegrations1797000002000 } from './database/migrations/1797000002000-CreateBillerIntegrations';
 import { CreateBillerSubmissionJobs1797000003000 } from './database/migrations/1797000003000-CreateBillerSubmissionJobs';
+import { AccountsModule } from './accounts/accounts.module';
+import { ConfigurationModule } from './configuration/configuration.module';
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -52,6 +54,8 @@ declare const process: {
     IntegrationModule,
     NotificationsModule,
     ReconciliationModule,
+    AccountsModule,
+    ConfigurationModule,
     ScheduleModule.forRoot(),
   ],
 })

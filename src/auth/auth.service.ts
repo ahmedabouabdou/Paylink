@@ -2,6 +2,7 @@ import {
   Injectable,
   ConflictException,
   UnauthorizedException,
+   NotFoundException,
 } from "@nestjs/common";
 
 import { DataSource } from "typeorm";
@@ -111,6 +112,102 @@ export class AuthService {
       throw error;
     }
   }
+
+  // ADMIN: UPGRADE A CUSTOMER TO VERIFIED
+
+async verifyCustomer(
+  customerId: string,
+  actorAccountId: string,
+) {
+  return this.dataSource.transaction(async (manager) => {
+    const existingRows = await manager.query(
+      `
+      SELECT
+        id,
+        full_name,
+        phone,
+        email,
+        role,
+        verification_level,
+        status,
+        created_at
+      FROM accounts
+      WHERE id = $1 AND role = 'CUSTOMER'
+      FOR UPDATE
+      `,
+      [customerId],
+    );
+
+    if (existingRows.length === 0) {
+      throw new NotFoundException('Customer not found');
+    }
+
+    const existingCustomer = existingRows[0];
+
+    if (existingCustomer.verification_level === 'VERIFIED') {
+      return {
+        message: 'Customer is already verified',
+        account: existingCustomer,
+      };
+    }
+
+    const updatedRows = await manager.query(
+      `
+      UPDATE accounts
+      SET verification_level = 'VERIFIED'
+      WHERE id = $1 AND role = 'CUSTOMER'
+      RETURNING
+        id,
+        full_name,
+        phone,
+        email,
+        role,
+        verification_level,
+        status,
+        created_at
+      `,
+      [customerId],
+    );
+
+    const customer = updatedRows[0];
+
+    await manager.query(
+      `
+      INSERT INTO audit_log (
+        actor_account_id,
+        action,
+        entity_type,
+        entity_id,
+        reason,
+        metadata
+      )
+      VALUES (
+        $1,
+        'CUSTOMER_VERIFIED',
+        'ACCOUNT',
+        $2,
+        'Customer verification level upgraded by administrator',
+        $3::jsonb
+      )
+      `,
+      [
+        actorAccountId,
+        customerId,
+        JSON.stringify({
+          previousVerificationLevel:
+            existingCustomer.verification_level,
+          newVerificationLevel: 'VERIFIED',
+        }),
+      ],
+    );
+
+    return {
+      message: 'Customer upgraded to verified successfully',
+      account: customer,
+    };
+  });
+}
+
 
   // CUSTOMER LOGIN
   async login(dto: LoginDto) {

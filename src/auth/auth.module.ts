@@ -5,6 +5,7 @@ import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { JwtAuthGuard } from "./jwt-auth.guard";
 import { getJwtSecret } from "./jwt-secret";
+import { BillerAdminGuard } from "../biller/guards/biller-admin.guard";
 
 @Module({
   imports: [
@@ -16,7 +17,7 @@ import { getJwtSecret } from "./jwt-secret";
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtAuthGuard],
+  providers: [AuthService, JwtAuthGuard, BillerAdminGuard],
   exports: [AuthService, JwtAuthGuard, JwtModule],
 })
 export class AuthModule {}

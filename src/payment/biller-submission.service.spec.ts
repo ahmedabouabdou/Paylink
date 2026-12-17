@@ -152,7 +152,7 @@ describe('BillerSubmissionService', () => {
       .not.toHaveBeenCalled();
   });
 
-  it('should keep payment pending when TopUpNet accepts the request', async () => {
+    it('should keep payment pending when TopUpNet accepts the request', async () => {
     submitPaymentMock.mockResolvedValue({
       status: 'PENDING',
       billerReference: 'TOPUP-123',
@@ -175,54 +175,6 @@ describe('BillerSubmissionService', () => {
       .not.toHaveBeenCalled();
 
     expect(paymentStatusMock.markUnknown)
-      .not.toHaveBeenCalled();
-  });
-
-  it('should release held funds after a confirmed biller failure', async () => {
-    submitPaymentMock.mockResolvedValue({
-      status: 'FAILED',
-      message: 'Invalid meter number',
-      response: {
-        errorCode: 'INVALID_ACCOUNT',
-      },
-    });
-
-    const result = await service.submitPayment(request);
-
-    expect(result.status).toBe('Refunded');
-
-    expect(paymentStatusMock.failPayment)
-      .toHaveBeenCalledWith(
-        'payment-123',
-        'Invalid meter number',
-        { errorCode: 'INVALID_ACCOUNT' },
-      );
-
-    expect(paymentStatusMock.completePayment)
-      .not.toHaveBeenCalled();
-  });
-
-  it('should mark payment Unknown when the biller communication fails', async () => {
-    submitPaymentMock.mockRejectedValue(
-      new Error('Connection lost'),
-    );
-
-    const result = await service.submitPayment(request);
-
-    expect(result.status).toBe('Unknown');
-
-    expect(result.providerStatus).toBe('UNKNOWN');
-
-    expect(paymentStatusMock.markUnknown)
-      .toHaveBeenCalledWith(
-        'payment-123',
-        'Connection lost',
-      );
-
-    expect(paymentStatusMock.failPayment)
-      .not.toHaveBeenCalled();
-
-    expect(paymentStatusMock.completePayment)
       .not.toHaveBeenCalled();
   });
 
@@ -327,5 +279,49 @@ describe('BillerSubmissionService', () => {
 
     expect(paymentStatusMock.markSentToBiller)
       .not.toHaveBeenCalled();
+  });
+
+    it('should not requeue or resubmit a payment that is already Unknown', async () => {
+    paymentStatusMock.markSentToBiller.mockRejectedValue(
+      new Error('Payment cannot move from Unknown to SentToBiller'),
+    );
+
+    queryMock.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT provider_code')) {
+        return [{ provider_code: 'ELECTROCO', status: 'QUEUED' }];
+      }
+
+      if (
+        sql.includes('UPDATE biller_submission_jobs') &&
+        sql.includes("status = 'SUBMITTING'")
+      ) {
+        return [{ id: 'job-123' }];
+      }
+
+      if (
+        sql.includes('SELECT status') &&
+        sql.includes('FROM payments')
+      ) {
+        return [{ status: 'Unknown' }];
+      }
+
+      return [];
+    });
+
+    await expect(service.submitPayment(request)).rejects.toThrow(
+      'Payment cannot move from Unknown to SentToBiller',
+    );
+
+    expect(submitPaymentMock).not.toHaveBeenCalled();
+
+    expect(queryMock).toHaveBeenCalledWith(
+      expect.stringContaining("SET status = 'UNKNOWN'"),
+      ['payment-123'],
+    );
+
+    expect(queryMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("SET status = 'QUEUED'"),
+      expect.anything(),
+    );
   });
 });

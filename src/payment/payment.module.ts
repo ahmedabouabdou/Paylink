@@ -13,6 +13,7 @@ import { IntegrationModule } from '../integration/integration.module';
 import { BillerSubmissionService } from './biller-submission.service';
 import { UnknownRequeryService } from './unknown-requery.service';
 import { UnknownRequeryWorker } from './unknown-requery.worker';
+import { PaymentSupportGuard } from './guards/payment-support.guard';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { UnknownRequeryWorker } from './unknown-requery.worker';
     TopUpNetCallbackService,
     UnknownRequeryService,
     UnknownRequeryWorker,
+    PaymentSupportGuard,
   ],
   exports: [
     FeeCalculatorService,

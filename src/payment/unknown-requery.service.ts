@@ -152,9 +152,10 @@ export class UnknownRequeryService {
             `
       UPDATE biller_submission_jobs
       SET status = $2,
-          provider_reference = COALESCE($3, provider_reference),
-          completed_at = NOW(),
-          updated_at = NOW()
+    provider_reference = COALESCE($3, provider_reference),
+    next_requery_at = NULL,
+    completed_at = NOW(),
+    updated_at = NOW()
       WHERE payment_id = $1
       `,
             [paymentId, status, providerReference ?? null],

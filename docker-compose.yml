@@ -26,6 +26,7 @@ services:
       ELECTROCO_URL: http://mock-billers:4001
       AQUACO_URL: http://mock-billers:4002
       TOPUPNET_URL: http://mock-billers:4003
+      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Set ELECTROCO_API_SECRET in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -40,6 +41,7 @@ services:
       - "4003:4003"
     environment:
       TOPUPNET_CALLBACK_URL: http://app:3000/callbacks/topupnet
+      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Set ELECTROCO_API_SECRET in .env}
 
 volumes:
   db-data:

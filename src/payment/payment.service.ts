@@ -389,44 +389,73 @@ export class PaymentService {
    * before the biller result was persisted. The submission job's atomic
    * QUEUED -> SUBMITTING update prevents a second provider submission.
    */
-  private async replayExistingResponse(
-    existingResponse: Record<string, unknown>,
-    requesterAccountId: string,
-    dto: PaymentRequestDto,
-    idempotencyKey: string,
-  ): Promise<Record<string, unknown>> {
-    if (existingResponse.status !== 'FundsHeld') {
-      return existingResponse;
-    }
+ 
+private async replayExistingResponse(
+  existingResponse: Record<string, unknown>,
+  requesterAccountId: string,
+  dto: PaymentRequestDto,
+  idempotencyKey: string,
+): Promise<Record<string, unknown>> {
+  const paymentId = existingResponse.paymentId;
 
-    const paymentId = existingResponse.paymentId;
-    const paymentReference = existingResponse.reference;
-    const amount = existingResponse.billAmount;
-
-    if (
-      typeof paymentId !== 'string' ||
-      typeof paymentReference !== 'string' ||
-      typeof amount !== 'string'
-    ) {
-      throw new ConflictException(
-        'The saved payment response is incomplete and cannot be submitted',
-      );
-    }
-
-    return this.submitAndSaveIdempotencyResponse(
-      requesterAccountId,
-      idempotencyKey,
-      {
-        paymentId,
-        paymentReference,
-        billerId: dto.billerId,
-        serviceId: dto.serviceId,
-        amount,
-        customerInput: dto.customerInput,
-      },
-      existingResponse,
+  if (typeof paymentId !== 'string') {
+    throw new ConflictException(
+      'The saved payment response is incomplete',
     );
   }
+
+  // Always check the actual payment status in the database.
+  const paymentRows: Array<{ status: string }> =
+    await this.dataSource.query(
+      `
+      SELECT status
+      FROM payments
+      WHERE id = $1
+      `,
+      [paymentId],
+    );
+
+  if (paymentRows.length === 0) {
+    throw new NotFoundException('Payment was not found');
+  }
+
+  const currentStatus = paymentRows[0].status;
+
+  // Never resubmit a payment that has already left FundsHeld.
+  if (currentStatus !== 'FundsHeld') {
+    return {
+      ...existingResponse,
+      status: currentStatus,
+    };
+  }
+
+  const paymentReference = existingResponse.reference;
+  const amount = existingResponse.billAmount;
+
+  if (
+    typeof paymentReference !== 'string' ||
+    typeof amount !== 'string'
+  ) {
+    throw new ConflictException(
+      'The saved payment response is incomplete and cannot be submitted',
+    );
+  }
+
+  return this.submitAndSaveIdempotencyResponse(
+    requesterAccountId,
+    idempotencyKey,
+    {
+      paymentId,
+      paymentReference,
+      billerId: dto.billerId,
+      serviceId: dto.serviceId,
+      amount,
+      customerInput: dto.customerInput,
+    },
+    existingResponse,
+  );
+}
+
 
   async createPayment(
     requester: PaymentRequester,
@@ -655,13 +684,13 @@ export class PaymentService {
           [paymentId],
         );
 
-        // Atomically move funds from AVAILABLE to HELD.
-        const held = await this.walletService.holdFunds(
-          manager,
-          wallet.id,
-          paymentId,
-          totalAmount,
-        );
+       const held = await this.walletService.holdFunds(
+       manager,
+       wallet.id,
+       paymentId,
+       totalAmount,
+       requester.accountId,
+       );
 
         if (!held) {
           await manager.query(
@@ -843,4 +872,185 @@ export class PaymentService {
       createdPayment,
     );
   }
+
+  // SUPPORT: Search payment by reference with complete history.
+  async findPaymentByReference(reference: string) {
+    const normalizedReference = reference?.trim();
+
+    if (!normalizedReference || normalizedReference.length > 50) {
+      throw new BadRequestException(
+        'A valid payment reference is required',
+      );
+    }
+
+    const paymentRows: Array<{
+      id: string;
+      reference: string;
+      customer_account_id: string;
+      customer_name: string;
+      customer_phone: string;
+      wallet_id: string;
+      biller_code: string;
+      biller_name: string;
+      service_name: string;
+      agent_account_id: string | null;
+      agent_name: string | null;
+      customer_input: Record<string, unknown>;
+      biller_reference: string | null;
+      bill_amount: string;
+      fee_amount: string;
+      total_amount: string;
+      status: string;
+      failure_reason: string | null;
+      biller_response: Record<string, unknown> | null;
+      created_at: Date | string;
+      updated_at: Date | string;
+      completed_at: Date | string | null;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        p.id,
+        p.reference,
+        p.customer_account_id,
+        customer.full_name AS customer_name,
+        customer.phone AS customer_phone,
+        p.wallet_id,
+        b.code AS biller_code,
+        b.name AS biller_name,
+        s.name AS service_name,
+        p.agent_account_id,
+        agent.full_name AS agent_name,
+        p.customer_input,
+        p.biller_reference,
+        p.bill_amount::text AS bill_amount,
+        p.fee_amount::text AS fee_amount,
+        p.total_amount::text AS total_amount,
+        p.status,
+        p.failure_reason,
+        p.biller_response,
+        p.created_at,
+        p.updated_at,
+        p.completed_at
+      FROM payments p
+      INNER JOIN accounts customer
+        ON customer.id = p.customer_account_id
+      LEFT JOIN accounts agent
+        ON agent.id = p.agent_account_id
+      INNER JOIN billers b
+        ON b.id = p.biller_id
+      INNER JOIN biller_services s
+        ON s.id = p.service_id
+      WHERE p.reference = $1
+      LIMIT 1
+      `,
+      [normalizedReference],
+    );
+
+    if (paymentRows.length === 0) {
+      throw new NotFoundException('Payment not found');
+    }
+
+    const payment = paymentRows[0];
+
+    const [history, ledgerEntries] = await Promise.all([
+      this.dataSource.query(
+        `
+        SELECT
+          id,
+          from_status,
+          to_status,
+          reason,
+          created_at
+        FROM payment_status_history
+        WHERE payment_id = $1
+        ORDER BY created_at ASC, id ASC
+        `,
+        [payment.id],
+      ),
+
+      this.dataSource.query(
+        `
+        SELECT
+          id,
+          entry_type,
+          bucket,
+          amount::text AS amount,
+          reason,
+          created_at
+        FROM ledger_entries
+        WHERE payment_id = $1
+        ORDER BY created_at ASC, id ASC
+        `,
+        [payment.id],
+      ),
+    ]);
+
+    return {
+      payment: {
+        id: payment.id,
+        reference: payment.reference,
+        customer: {
+          accountId: payment.customer_account_id,
+          fullName: payment.customer_name,
+          phone: payment.customer_phone,
+        },
+        walletId: payment.wallet_id,
+        biller: {
+          code: payment.biller_code,
+          name: payment.biller_name,
+        },
+        service: payment.service_name,
+        agent: payment.agent_account_id
+          ? {
+              accountId: payment.agent_account_id,
+              fullName: payment.agent_name,
+            }
+          : null,
+        customerInput: payment.customer_input,
+        billerReference: payment.biller_reference,
+        amounts: {
+          bill: payment.bill_amount,
+          fee: payment.fee_amount,
+          total: payment.total_amount,
+        },
+        status: payment.status,
+        failureReason: payment.failure_reason,
+        billerResponse: payment.biller_response,
+        createdAt: payment.created_at,
+        updatedAt: payment.updated_at,
+        completedAt: payment.completed_at,
+      },
+
+      statusHistory: history.map((entry: {
+        id: string;
+        from_status: string | null;
+        to_status: string;
+        reason: string | null;
+        created_at: Date | string;
+      }) => ({
+        id: entry.id,
+        fromStatus: entry.from_status,
+        toStatus: entry.to_status,
+        reason: entry.reason,
+        createdAt: entry.created_at,
+      })),
+
+      ledgerEntries: ledgerEntries.map((entry: {
+        id: string;
+        entry_type: string;
+        bucket: string;
+        amount: string;
+        reason: string;
+        created_at: Date | string;
+      }) => ({
+        id: entry.id,
+        type: entry.entry_type,
+        bucket: entry.bucket,
+        amount: entry.amount,
+        reason: entry.reason,
+        createdAt: entry.created_at,
+      })),
+    };
+  }
+
 }

@@ -1,3 +1,4 @@
+
 const PLACEHOLDER_SECRET = "replace_me_with_a_long_random_string";
 
 export function getJwtSecret(secret = process.env.JWT_SECRET): string {

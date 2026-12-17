@@ -7,6 +7,8 @@ import {
   Post,
   Req,
   UseGuards,
+  Get,
+  Param,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -16,6 +18,10 @@ import {
   ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiParam,
 } from '@nestjs/swagger';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -23,6 +29,7 @@ import { PaymentService } from './payment.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { BillInquiryDto } from './dto/bill-inquiry.dto';
 import { BillInquiryService } from './bill-inquiry.service';
+import { PaymentSupportGuard } from './guards/payment-support.guard';
 
 type AuthenticatedRequest = {
   user: {
@@ -103,4 +110,35 @@ export class PaymentController {
       idempotencyKey.trim(),
     );
   }
+
+  @Get('reference/:reference')
+  @UseGuards(PaymentSupportGuard)
+  @ApiOperation({
+    summary: 'Search payment by reference and view full history (Support/Admin)',
+  })
+  @ApiParam({
+    name: 'reference',
+    description: 'Unique PayLink payment reference',
+  })
+  @ApiOkResponse({
+    description: 'Payment details, status history and ledger entries',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing token or inactive account',
+  })
+  @ApiForbiddenResponse({
+    description: 'Support or admin access required',
+  })
+  @ApiNotFoundResponse({
+    description: 'Payment not found',
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid payment reference',
+  })
+  findPaymentByReference(
+    @Param('reference') reference: string,
+  ) {
+    return this.paymentService.findPaymentByReference(reference);
+  }
+
 }

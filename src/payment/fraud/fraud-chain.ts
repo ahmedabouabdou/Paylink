@@ -117,21 +117,22 @@ export class DailyLimitRule implements FraudRule {
 export class FraudChain {
     constructor(
         private readonly rules: FraudRule[] = [
-            new VelocityRule(),
+            new BlockedAccountRule(),
             new SingleLimitRule(),
             new DailyLimitRule(),
-            new BlockedAccountRule(),
             new VelocityRule(),
         ],
-    ) { }
+    ) {}
 
     async run(context: FraudContext): Promise<FraudResult | null> {
         for (const rule of this.rules) {
             const result = await rule.evaluate(context);
+
             if (result) {
                 return result;
             }
         }
+
         return null;
     }
 }
