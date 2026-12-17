@@ -15,6 +15,8 @@ import { FeeCalculatorService } from './fee-calculator.service';
 import { WalletService } from '../wallet/wallet.service';
 import { BillerSubmissionService } from './biller-submission.service';
 import { BillerPaymentRequest } from '../integration/interfaces/biller-adapter.interface';
+import { FraudChain } from './fraud/fraud-chain';
+import { centsToMoney, moneyToCents } from './fees/money';
 
 type PaymentRequester = {
   accountId: string;
@@ -53,24 +55,6 @@ type ExistingIdempotencyRow = {
   response_body: Record<string, unknown> | null;
 };
 
-function moneyToCents(amount: string): bigint {
-  const [whole, fraction = ''] = amount.split('.');
-
-  return (
-    BigInt(whole) * 100n +
-    BigInt(fraction.padEnd(2, '0'))
-  );
-}
-
-function centsToMoney(cents: bigint): string {
-  const whole = cents / 100n;
-  const fraction = (cents % 100n)
-    .toString()
-    .padStart(2, '0');
-
-  return `${whole}.${fraction}`;
-}
-
 @Injectable()
 export class PaymentService {
   constructor(
@@ -78,29 +62,7 @@ export class PaymentService {
     private readonly feeCalculator: FeeCalculatorService,
     private readonly walletService: WalletService,
     private readonly billerSubmissionService: BillerSubmissionService,
-  ) {}
-
-  private validatePaymentAmount(
-    amount: string,
-    service: ServiceRow,
-  ): string {
-    const amountCents = moneyToCents(amount);
-    const minimumCents = moneyToCents(service.min_amount);
-    const maximumCents = moneyToCents(service.max_amount);
-
-    if (
-      amountCents < 500n ||
-      amountCents > 1000000n ||
-      amountCents < minimumCents ||
-      amountCents > maximumCents
-    ) {
-      throw new BadRequestException(
-        'Payment amount is outside the permitted limits',
-      );
-    }
-
-    return centsToMoney(amountCents);
-  }
+  ) { }
 
   private resolveCustomerAccount(
     requester: PaymentRequester,
@@ -268,34 +230,18 @@ export class PaymentService {
     }
 
     for (const account of accounts) {
-      if (account.status === 'BLOCKED') {
-        if (!account.block_expired) {
-          throw new ForbiddenException(
-            'An account involved in this payment is temporarily blocked',
-          );
-        }
-
+      if (account.status === 'BLOCKED' && account.block_expired) {
         await manager.query(
-          `
-          UPDATE accounts
-          SET status = 'ACTIVE',
-              blocked_until = NULL
-          WHERE id = $1
-          `,
+          `UPDATE accounts SET status = 'ACTIVE', blocked_until = NULL WHERE id = $1`,
           [account.id],
         );
-
         account.status = 'ACTIVE';
       }
     }
 
-    if (
-      requesterAccount.status !== 'ACTIVE' ||
-      customerAccount.status !== 'ACTIVE'
-    ) {
-      throw new ForbiddenException(
-        'An account involved in this payment is not active',
-      );
+    // BlockedAccountRule rejects the payment if either account is still blocked.
+    if (accounts.some((account) => account.status === 'BLOCKED')) {
+      customerAccount.status = 'BLOCKED';
     }
 
     return customerAccount;
@@ -591,10 +537,7 @@ export class PaymentService {
           );
         }
 
-        const billAmount = this.validatePaymentAmount(
-          dto.billAmount,
-          service,
-        );
+        const billAmount = centsToMoney(moneyToCents(dto.billAmount));
 
         const customerAccount =
           await this.lockAndValidateAccounts(
@@ -616,20 +559,6 @@ export class PaymentService {
 
         const totalAmount = centsToMoney(totalCents);
 
-        // Apply velocity checks to the customer account.
-        const velocityRows = await manager.query(
-          `
-          SELECT COUNT(*)::text AS attempt_count
-          FROM payments
-          WHERE customer_account_id = $1
-            AND created_at >= NOW() - INTERVAL '60 seconds'
-          `,
-          [customerAccountId],
-        );
-
-        const previousAttempts = Number(
-          velocityRows[0].attempt_count,
-        );
 
         const walletRows: WalletRow[] = await manager.query(
           `
@@ -648,98 +577,24 @@ export class PaymentService {
 
         const wallet = walletRows[0];
 
-        if (previousAttempts >= 5) {
-          const blockedRows = await manager.query(
-            `
-            UPDATE accounts
-            SET status = 'BLOCKED',
-                blocked_until = NOW() + INTERVAL '10 minutes'
-            WHERE id = $1
-            RETURNING blocked_until
-            `,
-            [customerAccountId],
-          );
+        const rejection = await new FraudChain().run({
+          accountBlocked: customerAccount.status === 'BLOCKED',
+          manager,
+          customerAccountId,
+          verificationLevel: customerAccount.verification_level,
+          billAmount,
+          totalAmount,
+          serviceMin: service.min_amount,
+          serviceMax: service.max_amount,
+        });
 
+        if (rejection) {
           return this.saveRejectedPayment(
-            manager,
-            requester.accountId,
-            customerAccountId,
-            idempotencyKey,
-            wallet,
-            dto,
-            billAmount,
-            feeAmount,
-            totalAmount,
-            'Too many payment attempts. Account temporarily blocked for 10 minutes.',
-            agentAccountId,
-            {
-              blockedUntil: blockedRows[0].blocked_until,
-            },
+            manager, requester.accountId, customerAccountId, idempotencyKey,
+            wallet, dto, billAmount, feeAmount, totalAmount,
+            rejection.reason, agentAccountId, rejection.details,
           );
         }
-
-        // BASIC daily limit: 5,000 EGP.
-        // VERIFIED daily limit: 30,000 EGP.
-        const dailyLimitCents =
-          customerAccount.verification_level === 'VERIFIED'
-            ? 3000000n
-            : 500000n;
-
-        const dailyRows = await manager.query(
-          `
-          SELECT COALESCE(SUM(total_amount), 0)::text AS daily_total
-          FROM payments
-          WHERE customer_account_id = $1
-            AND created_at >= (
-              date_trunc(
-                'day',
-                NOW() AT TIME ZONE 'Africa/Cairo'
-              ) AT TIME ZONE 'Africa/Cairo'
-            )
-            AND created_at < (
-              (
-                date_trunc(
-                  'day',
-                  NOW() AT TIME ZONE 'Africa/Cairo'
-                ) + INTERVAL '1 day'
-              ) AT TIME ZONE 'Africa/Cairo'
-            )
-            AND status IN (
-              'FundsHeld',
-              'SentToBiller',
-              'Completed',
-              'Unknown'
-            )
-          `,
-          [customerAccountId],
-        );
-
-        const dailyUsedCents = moneyToCents(
-          dailyRows[0].daily_total,
-        );
-
-        if (
-          dailyUsedCents + totalCents >
-          dailyLimitCents
-        ) {
-          return this.saveRejectedPayment(
-            manager,
-            requester.accountId,
-            customerAccountId,
-            idempotencyKey,
-            wallet,
-            dto,
-            billAmount,
-            feeAmount,
-            totalAmount,
-            'Daily payment limit exceeded',
-            agentAccountId,
-            {
-              dailyLimit: centsToMoney(dailyLimitCents),
-            },
-          );
-        }
-
         // Create the payment before holding funds.
         const paymentId = randomUUID();
 
