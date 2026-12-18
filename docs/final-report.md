@@ -29,7 +29,7 @@ keeps its promises when they are slow, wrong or silent.
 | 100 payments/s for 1 minute | Reached: 6,000 of 6,000 completed, no failed request |
 | A biller outage does not stop the others | Pass, automated test |
 | Every money movement audited | Pass, automated query over all ledger entries |
-| Coverage of 70% on domain logic | 82.7% lines, minimum enforced per module |
+| Coverage of 70% on domain logic | 88.8% lines, minimum enforced per module |
 | At least 20 endpoints in OpenAPI | 47 |
 
 All requirements FR-1 to FR-28 are implemented. NetCo is optional in the brief: it is in the catalogue, switched off, and
@@ -95,11 +95,11 @@ Problem, code before, critique and final code: [patterns.md](patterns.md).
 | Level | Tests | Uses |
 |---|---|---|
 | Unit | 204 | Mocks |
-| Integration | 41 | PostgreSQL, RabbitMQ, and the mock billers over HTTP |
+| Integration | 44 | PostgreSQL, RabbitMQ, and the mock billers over HTTP |
 | End to end | `demo.mjs`, 16 checks | The real containers |
 | Load | `load-test.mjs` | The real containers |
 
-Line coverage is 82.7%, and between 68% and 93% per folder. Branch coverage is only 51%: many error branches have no test.
+Line coverage is 88.8%, and between 79% and 94% per domain module. Branch coverage is only 65%: many error branches have no test.
 Three features have a failing test, then code, then cleanup in the history, and we ran the old commits again to confirm that
 those tests fail. See [tdd-evidence.md](tdd-evidence.md).
 
@@ -154,7 +154,7 @@ Most of the last day of Phase 2 was written by Claude Code, and every one of tho
 - Its test settings once reached a running system on the same laptop.
 
 ### What we do differently
-- Run the real thing. Containers and a load test found what 245 tests did not.
+- Run the real thing. Containers and a load test found what 248 tests did not.
 - Ask for the failing test first, and run it.
 - Reject layers that add no behaviour.
 

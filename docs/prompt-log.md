@@ -463,7 +463,8 @@ The three of us wrote the instruction together. The session ran on Abouabdou's c
   Task: one coverage report for unit and integration tests.
   Summary of answer: run both as projects of one Jest process.
   Verdict: fixed. The settings of the integration tests leaked into the unit tests and broke 7 of them. The settings now
-  stay inside the integration setup. The unit tests were not changed.
+  stay inside the integration setup. The unit tests were not changed. Later the pipeline failed with no failing test:
+  a wrong path had left the unit tests out of the report. It was corrected, and the 70% limit was kept.
 
 12.Date: 18/12/2026
   Author: Abouabdou, Gina and Youssef (together)
