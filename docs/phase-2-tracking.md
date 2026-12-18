@@ -14,7 +14,7 @@ Work is on the branch `feature/phase-2-final`. Nothing has been merged into `mai
 | D6 Pipeline | Done on GitHub | `ci.yml` |
 | D6 Deploy on `main` | **Team** | Script tested. The runner must be installed: [deployment.md](deployment.md) |
 | D7 Deployment comparison | Done | [deployment-comparison.md](deployment-comparison.md) |
-| D8 Final report | **Team** | [final-report.md](final-report.md). Roles are missing. |
+| D8 Final report | **Team** | [final-report.md](final-report.md). Two `TEAM` notes are open, then upload the PDF. |
 | D9 Demo video | **Team** | `PAUSE=1 node scripts/demo.mjs` leads through it |
 | D10 README, prompt log | **Team** | Check the AI's verdicts and add your own entries: [prompt-log.md](prompt-log.md) |
 
