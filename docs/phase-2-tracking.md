@@ -1,5 +1,32 @@
 # Phase 2 requirements tracking
 
+## State on 18 December 2026
+
+Work is on the branch `feature/phase-2-final`. Nothing has been merged into `main`.
+
+| Deliverable | State | Evidence |
+|---|---|---|
+| D1 Working system, OpenAPI | Done | `scripts/demo.mjs`, 47 endpoints |
+| D2 TDD, coverage, hard cases | Done | [tdd-evidence.md](tdd-evidence.md) |
+| D3 Five patterns | **Team** | [patterns.md](patterns.md). The original prompts of patterns 1 to 3 are missing. |
+| D4 ADRs, quality analysis, broker | Done | [adr/](adr/), [architecture-quality.md](architecture-quality.md) |
+| D5 ElectroCo v2 | Done | [change-request-electroco-v2.md](change-request-electroco-v2.md) |
+| D6 Pipeline | Done on GitHub | `ci.yml` |
+| D6 Deploy on `main` | **Team** | Script tested. The runner must be installed: [deployment.md](deployment.md) |
+| D7 Deployment comparison | Done | [deployment-comparison.md](deployment-comparison.md) |
+| D8 Final report | **Team** | [final-report.md](final-report.md). Roles are missing. |
+| D9 Demo video | **Team** | `PAUSE=1 node scripts/demo.mjs` leads through it |
+| D10 README, prompt log | **Team** | Check the AI's verdicts and add your own entries: [prompt-log.md](prompt-log.md) |
+
+FR-1 to FR-28 and the six non-functional requirements are implemented and verified, by the method in the last column of the
+tables below. NetCo has no adapter, which the brief allows.
+
+**To continue this work:** read this file, then run the commands in the README. Text marked `TEAM` in `docs/` needs a person.
+
+---
+
+# Baseline analysis, before the work
+
 Baseline analysed: `main` at `59026f8` (18 December 2026). The submitted ZIP is identical to that commit, and every other
 remote branch is already merged into it. Baseline checks: lint clean, build clean, 136 unit tests passing.
 
