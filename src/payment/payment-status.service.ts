@@ -1,16 +1,20 @@
 import {
   Injectable,
   NotFoundException,
-  ConflictException,
   BadRequestException,
 } from "@nestjs/common";
 
 import { DataSource, EntityManager } from "typeorm";
 
+import { recordEvent } from "../outbox/events";
 import { WalletService } from "../wallet/wallet.service";
+import { centsToMoney, moneyToCents } from "./fees/money";
+import { PaymentState, paymentState } from "./state/payment-state";
 
 type PaymentRow = {
   id: string;
+  reference: string;
+  customer_account_id: string;
   wallet_id: string;
   total_amount: string;
   fee_amount: string;
@@ -18,134 +22,42 @@ type PaymentRow = {
   status: string;
 };
 
+type PaymentEvent = Exclude<keyof PaymentState, "status">;
+
 type LedgerAction = "NONE" | "CAPTURE" | "RELEASE";
 
 type BillerResponse = Record<string, unknown>;
 
-type NotificationCustomer = {
-  account_id: string;
-  phone: string;
+const DEFAULT_COMMISSION_PERCENT = "40";
+
+// Rounded to the nearest piastre.
+function calculateAgentCommission(feeAmount: string, percent: string): string {
+  return centsToMoney(
+    (moneyToCents(feeAmount) * BigInt(percent) + 50n) / 100n,
+  );
+}
+
+const EVENT_RESULT: Record<PaymentEvent, string> = {
+  hold: "FundsHeld",
+  reject: "Rejected",
+  send: "SentToBiller",
+  complete: "Completed",
+  fail: "Failed",
+  timeOut: "Unknown",
+  refund: "Refunded",
 };
-
-function moneyToCents(amount: string): bigint {
-  if (!/^\d+(\.\d{1,2})?$/.test(amount)) {
-    throw new BadRequestException("Invalid payment amount");
-  }
-
-  const [whole, fraction = ""] = amount.split(".");
-
-  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
-}
-
-function centsToMoney(cents: bigint): string {
-  const whole = cents / 100n;
-  const fraction = (cents % 100n).toString().padStart(2, "0");
-
-  return `${whole}.${fraction}`;
-}
-
-function calculateAgentCommission(feeAmount: string): string {
-  const feeCents = moneyToCents(feeAmount);
-
-  // 40% commission, rounded to the nearest piastre.
-  const commissionCents = (feeCents * 40n + 50n) / 100n;
-
-  return centsToMoney(commissionCents);
-}
 
 @Injectable()
 export class PaymentStatusService {
-  private readonly allowedTransitions: Record<string, string[]> = {
-    FundsHeld: ["SentToBiller"],
-    SentToBiller: ["Completed", "Failed", "Unknown"],
-    Unknown: ["Completed", "Failed"],
-    Failed: ["Refunded"],
-  };
-
   constructor(
     private readonly dataSource: DataSource,
     private readonly walletService: WalletService,
   ) { }
 
-  /**
-   * Queue SMS and PUSH notifications inside the payment transaction.
-   * The notification worker delivers them separately.
-   */
-  private async queuePaymentNotifications(
-    manager: EntityManager,
-    paymentId: string,
-    outcome: "COMPLETED" | "FAILED",
-    reason: string,
-  ): Promise<void> {
-    const rows: NotificationCustomer[] = await manager.query(
-      `
-      SELECT
-        a.id AS account_id,
-        a.phone
-      FROM payments p
-      INNER JOIN accounts a
-        ON a.id = p.customer_account_id
-      WHERE p.id = $1
-      `,
-      [paymentId],
-    );
-
-    if (!rows || rows.length === 0) {
-      throw new NotFoundException(
-        "Customer account for payment notification was not found",
-      );
-    }
-
-    const customer = rows[0];
-
-    const message =
-      outcome === "COMPLETED"
-        ? `Your PayLink payment ${paymentId} has been completed successfully.`
-        : `Your PayLink payment ${paymentId} has failed. Reason: ${reason}`;
-
-    const notifications = [
-      {
-        channel: "SMS",
-        recipient: customer.phone,
-      },
-      {
-        channel: "PUSH",
-        recipient: customer.account_id,
-      },
-    ];
-
-    for (const notification of notifications) {
-      await manager.query(
-        `
-        INSERT INTO notifications (
-          account_id,
-          payment_id,
-          channel,
-          recipient,
-          template_key,
-          message,
-          status,
-          attempts,
-          max_attempts
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', 0, 4)
-        `,
-        [
-          customer.account_id,
-          paymentId,
-          notification.channel,
-          notification.recipient,
-          `PAYMENT_${outcome}`,
-          message,
-        ],
-      );
-    }
-  }
-
   async markSentToBiller(paymentId: string) {
     return this.transition(
       paymentId,
-      "SentToBiller",
+      "send",
       "Payment request sent to biller",
       "NONE",
     );
@@ -154,7 +66,7 @@ export class PaymentStatusService {
   async markUnknown(paymentId: string, reason: string) {
     const safeReason = reason?.trim() || "Biller response timed out";
 
-    return this.transition(paymentId, "Unknown", safeReason, "NONE");
+    return this.transition(paymentId, "timeOut", safeReason, "NONE");
   }
 
   async completePayment(
@@ -166,7 +78,7 @@ export class PaymentStatusService {
 
     return this.transition(
       paymentId,
-      "Completed",
+      "complete",
       "Biller confirmed payment",
       "CAPTURE",
       billerReference,
@@ -178,6 +90,7 @@ export class PaymentStatusService {
     paymentId: string,
     reason: string,
     billerResponse?: BillerResponse,
+    billerReference?: string,
   ) {
     if (!reason?.trim()) {
       throw new BadRequestException("A failure reason is required");
@@ -198,17 +111,9 @@ export class PaymentStatusService {
         };
       }
 
-      if (
-        payment.status !== "SentToBiller" &&
-        payment.status !== "Unknown" &&
-        payment.status !== "Failed"
-      ) {
-        throw new ConflictException(
-          `Payment cannot be failed from ${payment.status}`,
-        );
-      }
-
       if (payment.status !== "Failed") {
+        paymentState(payment.status).fail();
+
         await manager.query(
           `
           UPDATE payments
@@ -218,6 +123,7 @@ export class PaymentStatusService {
         $3::jsonb,
         biller_response
       ),
+      biller_reference = COALESCE($4::varchar, biller_reference),
       updated_at = NOW()
   WHERE id = $1
   `,
@@ -225,6 +131,7 @@ export class PaymentStatusService {
             payment.id,
             safeReason,
             billerResponse ? JSON.stringify(billerResponse) : null,
+            billerReference ?? null,
           ],
         );
 
@@ -264,11 +171,12 @@ export class PaymentStatusService {
         `Held funds released: ${safeReason}`,
       );
 
-      // Queue failure notifications after recording the refund.
-      await this.queuePaymentNotifications(
+      // Notifications and other observers react to the event.
+      await this.publishOutcome(
         manager,
-        payment.id,
-        "FAILED",
+        "PAYMENT_FAILED",
+        payment,
+        "Refunded",
         safeReason,
       );
 
@@ -289,7 +197,25 @@ export class PaymentStatusService {
       throw new BadRequestException("A refund reason is required");
     }
 
-    return this.transition(paymentId, "Refunded", reason.trim(), "RELEASE");
+    return this.transition(paymentId, "refund", reason.trim(), "RELEASE");
+  }
+
+  private async publishOutcome(
+    manager: EntityManager,
+    eventType: "PAYMENT_COMPLETED" | "PAYMENT_FAILED",
+    payment: PaymentRow,
+    status: string,
+    reason: string,
+  ): Promise<void> {
+    await recordEvent(manager, eventType, "PAYMENT", payment.id, {
+      paymentId: payment.id,
+      reference: payment.reference,
+      customerAccountId: payment.customer_account_id,
+      totalAmount: payment.total_amount,
+      previousStatus: payment.status,
+      status,
+      reason,
+    });
   }
 
   private validateBillerResponse(response?: BillerResponse): void {
@@ -324,6 +250,8 @@ export class PaymentStatusService {
       `
       SELECT
         id,
+        reference,
+        customer_account_id,
         wallet_id,
         total_amount::text,
         fee_amount::text,
@@ -366,7 +294,7 @@ export class PaymentStatusService {
 
   private async transition(
     paymentId: string,
-    newStatus: string,
+    event: PaymentEvent,
     reason: string,
     ledgerAction: LedgerAction,
     billerReference?: string,
@@ -375,7 +303,8 @@ export class PaymentStatusService {
     return this.dataSource.transaction(async (manager) => {
       const payment = await this.lockPayment(manager, paymentId);
 
-      if (payment.status === newStatus) {
+      // Repeating an event that was already applied changes nothing.
+      if (payment.status === EVENT_RESULT[event]) {
         return {
           paymentId: payment.id,
           status: payment.status,
@@ -383,13 +312,7 @@ export class PaymentStatusService {
         };
       }
 
-      const allowed = this.allowedTransitions[payment.status] || [];
-
-      if (!allowed.includes(newStatus)) {
-        throw new ConflictException(
-          `Payment cannot move from ${payment.status} to ${newStatus}`,
-        );
-      }
+      const newStatus = paymentState(payment.status)[event]();
 
       if (ledgerAction === "CAPTURE") {
         await this.walletService.captureHeldFunds(
@@ -399,8 +322,21 @@ export class PaymentStatusService {
           payment.total_amount,
         );
 
+        await this.walletService.creditFeeIncome(
+          manager,
+          payment.id,
+          payment.fee_amount,
+        );
+
         if (payment.agent_account_id) {
-          const commission = calculateAgentCommission(payment.fee_amount);
+          const settings: { setting_value: string }[] | undefined =
+            await manager.query(
+              `SELECT setting_value FROM config_settings WHERE setting_key = 'commission.rate_percent'`,
+            );
+          const commission = calculateAgentCommission(
+            payment.fee_amount,
+            settings?.[0]?.setting_value ?? DEFAULT_COMMISSION_PERCENT,
+          );
 
           await this.walletService.creditAgentCommission(
             manager,
@@ -455,37 +391,13 @@ WHERE id = $1
         reason,
       );
 
-      // Queue notifications only when payment becomes Completed.
       if (newStatus === "Completed") {
-        await this.queuePaymentNotifications(
+        await this.publishOutcome(
           manager,
-          payment.id,
-          "COMPLETED",
+          "PAYMENT_COMPLETED",
+          payment,
+          newStatus,
           reason,
-        );
-      }
-      if (newStatus === "Completed") {
-        await manager.query(
-          `
-          INSERT INTO outbox_events (
-            event_type,
-            aggregate_type,
-            aggregate_id,
-            payload
-          )
-          VALUES ($1, $2, $3, $4::jsonb)
-          `,
-          [
-            "PAYMENT_COMPLETED",
-            "PAYMENT",
-            payment.id,
-            JSON.stringify({
-              paymentId: payment.id,
-              previousStatus: payment.status,
-              status: newStatus,
-              reason,
-            }),
-          ],
         );
       }
 

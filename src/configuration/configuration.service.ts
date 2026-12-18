@@ -8,6 +8,8 @@ import {
 
 import { DataSource, EntityManager } from 'typeorm';
 import { UpdatePaymentSettingsDto } from './dto/update-payment-settings.dto';
+import { returningRows } from '../database/returning-rows';
+import { CreatePromotionDto } from './dto/create-promotion.dto';
 import { UpdateFeeRuleDto } from './dto/update-fee-rule.dto';
 
 const SETTING_KEYS = {
@@ -18,6 +20,7 @@ const SETTING_KEYS = {
   maxPaymentsPerWindow: 'velocity.max_payments',
   velocityWindowSeconds: 'velocity.window_seconds',
   velocityBlockMinutes: 'velocity.block_minutes',
+  commissionRatePercent: 'commission.rate_percent',
 } as const;
 
 type SettingRow = {
@@ -198,6 +201,137 @@ export class ConfigurationService {
         settings: Object.fromEntries(next),
       };
     });
+  }
+
+  async getPaymentSettings(): Promise<Record<string, string>> {
+    const rows: SettingRow[] = await this.dataSource.query(
+      `
+      SELECT setting_key, setting_value FROM config_settings
+      WHERE setting_key = ANY($1::text[])
+      ORDER BY setting_key
+      `,
+      [Object.values(SETTING_KEYS)],
+    );
+
+    return Object.fromEntries(
+      rows.map((row) => [row.setting_key, row.setting_value]),
+    );
+  }
+
+  async listPromotions() {
+    return this.dataSource.query(`
+      SELECT
+        p.id, p.biller_id AS "billerId", b.name AS biller,
+        p.start_date AS "startDate", p.end_date AS "endDate", p.active
+      FROM promotions p
+      INNER JOIN billers b ON b.id = p.biller_id
+      ORDER BY p.start_date DESC
+    `);
+  }
+
+  /** The fee is zero for one chosen biller at a time (brief, section 2.6). */
+  async createPromotion(dto: CreatePromotionDto, actorId: string) {
+    const reason = validateReason(dto.reason);
+
+    if (new Date(dto.endDate) <= new Date(dto.startDate)) {
+      throw new BadRequestException('The end date must be after the start date');
+    }
+
+    return this.dataSource.transaction(async (manager: EntityManager) => {
+      // Serializes promotion changes, so that two cannot overlap.
+      await manager.query(`LOCK TABLE promotions IN SHARE ROW EXCLUSIVE MODE`);
+
+      const billers = await manager.query(
+        `SELECT id FROM billers WHERE id = $1`,
+        [dto.billerId],
+      );
+
+      if (billers.length === 0) {
+        throw new NotFoundException('Biller not found');
+      }
+
+      const overlapping = await manager.query(
+        `
+        SELECT id FROM promotions
+        WHERE active = TRUE AND start_date < $2 AND end_date > $1
+        `,
+        [dto.startDate, dto.endDate],
+      );
+
+      if (overlapping.length > 0) {
+        throw new ConflictException(
+          'Another promotion is active in this period',
+        );
+      }
+
+      const promotions = await manager.query(
+        `
+        INSERT INTO promotions (biller_id, start_date, end_date)
+        VALUES ($1, $2, $3)
+        RETURNING
+          id, biller_id AS "billerId",
+          start_date AS "startDate", end_date AS "endDate", active
+        `,
+        [dto.billerId, dto.startDate, dto.endDate],
+      );
+
+      await this.auditPromotion(
+        manager,
+        actorId,
+        'PROMOTION_CREATED',
+        promotions[0].id,
+        reason,
+      );
+
+      return promotions[0];
+    });
+  }
+
+  async endPromotion(id: string, actorId: string, reason: string) {
+    return this.dataSource.transaction(async (manager: EntityManager) => {
+      const rows = returningRows<{ id: string; active: boolean }>(
+        await manager.query(
+          `
+          UPDATE promotions SET active = FALSE
+          WHERE id = $1 AND active = TRUE
+          RETURNING id, active
+          `,
+          [id],
+        ),
+      );
+
+      if (rows.length === 0) {
+        throw new NotFoundException('Active promotion not found');
+      }
+
+      await this.auditPromotion(
+        manager,
+        actorId,
+        'PROMOTION_ENDED',
+        id,
+        validateReason(reason),
+      );
+
+      return rows[0];
+    });
+  }
+
+  private async auditPromotion(
+    manager: EntityManager,
+    actorId: string,
+    action: string,
+    promotionId: string,
+    reason: string,
+  ): Promise<void> {
+    await manager.query(
+      `
+      INSERT INTO audit_log (
+        actor_account_id, action, entity_type, entity_id, reason
+      )
+      VALUES ($1, $2, 'PROMOTION', $3, $4)
+      `,
+      [actorId, action, promotionId, reason],
+    );
   }
 
   async updateFeeRule(

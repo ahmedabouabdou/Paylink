@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build-lint-test:
     runs-on: ubuntu-latest
@@ -18,9 +21,23 @@ jobs:
         run: npm run lint
       - name: Build
         run: npm run build
-      - name: Test with coverage
+      - name: Start PostgreSQL and RabbitMQ
+        run: npm run test:env:up
+      # Unit and integration tests. Fails below 70% lines in a domain module.
+      - name: All tests with coverage
         run: npm run test:cov
+      - name: Show coverage in the run summary
+        if: always()
+        run: |
+          [ -f coverage/coverage-summary.json ] || exit 0
+          node -e '
+            const total = require("./coverage/coverage-summary.json").total;
+            console.log("| Coverage | % |\n|---|---|");
+            for (const key of ["lines", "statements", "functions", "branches"])
+              console.log(`| ${key} | ${total[key].pct} |`);
+          ' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload coverage report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: coverage
@@ -31,12 +48,41 @@ jobs:
     needs: build-lint-test
     steps:
       - uses: actions/checkout@v4
-      - name: Build image
-        run: docker build -t paylink:ci .
-      - name: Smoke test the stack
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build the images
         run: |
-          cp .env.example .env
-          echo "JWT_SECRET=$(openssl rand -hex 32)" >> .env
-          docker compose up -d --build --wait
-          curl --fail http://localhost:3000/health
-          docker compose down -v
+          node scripts/setup-env.mjs
+          docker compose build
+      - name: Start the stack and wait for its health checks
+        run: docker compose up -d --wait
+      - name: Smoke test, end to end
+        run: |
+          node scripts/demo.mjs
+          node scripts/hard-case-4.mjs
+      - name: Show logs after a failure
+        if: failure()
+        run: docker compose logs --tail 100
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
+  # Runs on the team's laptop, a self-hosted runner with the label "paylink".
+  # It stays off until the repository variable LOCAL_DEPLOY_ENABLED is "true".
+  deploy:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.LOCAL_DEPLOY_ENABLED == 'true'
+    needs: docker
+    runs-on: [self-hosted, paylink]
+    concurrency: local-deploy
+    env:
+      # Both files live outside the checkout, which is cleaned on every run.
+      PAYLINK_ENV_FILE: ${{ vars.PAYLINK_ENV_FILE }}
+      PAYLINK_STATE: ${{ vars.PAYLINK_STATE }}
+    steps:
+      - uses: actions/checkout@v4
+      # Returns to the previous version when the health check fails.
+      - name: Deploy and check health
+        run: node scripts/deploy.mjs ${{ github.sha }}

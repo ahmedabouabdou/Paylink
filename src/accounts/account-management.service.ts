@@ -6,6 +6,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 
+import { returningRows } from '../database/returning-rows';
 import { DataSource, EntityManager } from 'typeorm';
 
 export interface AccountRow {
@@ -141,7 +142,7 @@ export class AccountManagementService {
         };
       }
 
-      const updatedRows: AccountRow[] = await manager.query(
+      const updatedRows: AccountRow[] = returningRows(await manager.query(
         `
         UPDATE accounts
         SET status = 'BLOCKED',
@@ -156,7 +157,7 @@ export class AccountManagementService {
           blocked_until
         `,
         [accountId],
-      );
+      ));
 
       const updatedAccount = updatedRows[0];
 
@@ -223,7 +224,7 @@ export class AccountManagementService {
         };
       }
 
-      const updatedRows: AccountRow[] = await manager.query(
+      const updatedRows: AccountRow[] = returningRows(await manager.query(
         `
         UPDATE accounts
         SET status = 'ACTIVE',
@@ -238,7 +239,7 @@ export class AccountManagementService {
           blocked_until
         `,
         [accountId],
-      );
+      ));
 
       const updatedAccount = updatedRows[0];
 

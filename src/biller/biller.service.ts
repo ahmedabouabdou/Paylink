@@ -6,8 +6,10 @@ import {
   ConflictException,
 } from '@nestjs/common';
 
+import { returningRows } from '../database/returning-rows';
 import { DataSource, EntityManager } from 'typeorm';
 
+import { BillerAdapterFactory } from '../integration/services/biller-adapter.factory';
 import { UpsertBillerIntegrationDto } from './dto/upsert-biller-integration.dto';
 import { CreateBillerDto } from './dto/create-biller.dto';
 import { UpdateBillerDto } from './dto/update-biller.dto';
@@ -17,7 +19,10 @@ import { CreateInputFieldDto } from './dto/create-input-field.dto';
 
 @Injectable()
 export class BillerService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly adapterFactory: BillerAdapterFactory,
+  ) {}
 
   // ==================================================
   // REUSABLE ADMIN AUDIT METHOD
@@ -232,7 +237,7 @@ export class BillerService {
           throw new NotFoundException('Biller not found');
         }
 
-        const result = await manager.query(
+        const result = returningRows<{ [key: string]: unknown }>(await manager.query(
           `
           UPDATE billers
           SET ${setClause}
@@ -240,7 +245,7 @@ export class BillerService {
           RETURNING id, code, name, category, active
           `,
           [id, ...values],
-        );
+        ));
 
         const updatedBiller = result[0];
 
@@ -297,7 +302,7 @@ export class BillerService {
         return existingRows;
       }
 
-      const result = await manager.query(
+      const result = returningRows<{ [key: string]: unknown }>(await manager.query(
         `
         UPDATE billers
         SET active = FALSE
@@ -305,7 +310,7 @@ export class BillerService {
         RETURNING id, code, name, active
         `,
         [id],
-      );
+      ));
 
       await this.writeAdminAudit(
         manager,
@@ -473,7 +478,7 @@ export class BillerService {
 
       const values = fields.map(([, value]) => value);
 
-      const result = await manager.query(
+      const result = returningRows<{ [key: string]: unknown }>(await manager.query(
         `
         UPDATE biller_services
         SET ${setClause}
@@ -487,7 +492,7 @@ export class BillerService {
           active
         `,
         [serviceId, billerId, ...values],
-      );
+      ));
 
       const updatedService = result[0];
 
@@ -538,7 +543,7 @@ export class BillerService {
         return existingRows;
       }
 
-      const result = await manager.query(
+      const result = returningRows<{ [key: string]: unknown }>(await manager.query(
         `
         UPDATE biller_services
         SET active = FALSE
@@ -546,7 +551,7 @@ export class BillerService {
         RETURNING id, biller_id, name, active
         `,
         [serviceId, billerId],
-      );
+      ));
 
       await this.writeAdminAudit(
         manager,
@@ -652,6 +657,12 @@ export class BillerService {
     dto: UpsertBillerIntegrationDto,
     actorId: string,
   ) {
+    if (!this.adapterFactory.supports(dto.providerCode)) {
+      throw new BadRequestException(
+        `No adapter is registered for provider ${dto.providerCode}`,
+      );
+    }
+
     return this.dataSource.transaction(async (manager) => {
       const billers = await manager.query(
         `
@@ -696,7 +707,7 @@ export class BillerService {
           provider_code,
           active
         `,
-        [billerId, dto.providerCode, dto.active],
+        [billerId, dto.providerCode.trim().toUpperCase(), dto.active],
       );
 
       const integration = result[0];

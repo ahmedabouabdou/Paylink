@@ -13,6 +13,8 @@ import { IntegrationModule } from '../integration/integration.module';
 import { BillerSubmissionService } from './biller-submission.service';
 import { UnknownRequeryService } from './unknown-requery.service';
 import { UnknownRequeryWorker } from './unknown-requery.worker';
+import { PaymentRecoveryService } from './payment-recovery.service';
+import { TopUpNetCallbackGuard } from './guards/topupnet-callback.guard';
 import { PaymentSupportGuard } from './guards/payment-support.guard';
 
 @Module({
@@ -35,6 +37,8 @@ import { PaymentSupportGuard } from './guards/payment-support.guard';
     UnknownRequeryService,
     UnknownRequeryWorker,
     PaymentSupportGuard,
+    PaymentRecoveryService,
+    TopUpNetCallbackGuard,
   ],
   exports: [
     FeeCalculatorService,

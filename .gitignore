@@ -3,3 +3,5 @@ dist
 coverage
 .env
 *.log
+.deploy.json
+paylink-report.html

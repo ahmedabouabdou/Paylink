@@ -26,7 +26,12 @@ export class TopUpNetCallbackService {
     async handle(dto: TopUpNetCallbackDto) {
         // 1. Find the payment by its PayLink reference.
         const payments: PaymentLookupRow[] = await this.dataSource.query(
-            `SELECT id, biller_id FROM payments WHERE reference = $1`,
+            `
+      SELECT p.id, p.biller_id
+      FROM payments p
+      INNER JOIN biller_submission_jobs j ON j.payment_id = p.id
+      WHERE p.reference = $1 AND j.provider_code = 'TOPUPNET'
+      `,
             [dto.paymentReference],
         );
 
@@ -80,6 +85,7 @@ export class TopUpNetCallbackService {
                     payment.id,
                     'TopUpNet reported that the top-up failed',
                     response,
+                    dto.reference,
                 );
             }
         } catch (error: unknown) {

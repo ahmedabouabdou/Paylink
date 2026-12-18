@@ -399,7 +399,119 @@ I also want the diagram to look clean and professional
 Arrange the sections neatly to avoid overlapping lines.
 Keep the entities and relationships easy to read.
   Summary of answer: created an ER diagram  
-  Verdict (accepted, fixed, rejected) and why:accepted 
+  Verdict (accepted, fixed, rejected) and why:accepted
 
-  
 
+---
+
+# Phase 2
+
+Entries 7 to 16 are one working session on 18 December 2026. One long instruction (entry 7) started it, and Claude Code then
+worked by itself. "Task" is the step that Claude Code took under that instruction, not a separate prompt. Claude Code wrote
+these entries from what happened in the session.
+
+> TEAM, before submission: read each verdict and change it if you disagree. Add your own Phase 2 prompts from 11 to 18
+> December. They are not in this file, and the AI cannot know them.
+
+7.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Analysis and planning
+  Tool and model: Claude Code, Claude Opus 5.5
+  Prompt (shortened): Role: senior software engineer, technical lead and autonomous coding agent. Context: the brief (PDF), the
+  project ZIP and the GitHub repository. Task: analyse first, write a tracking document, then implement, test and commit each
+  milestone until all of Phase 2 is complete. Constraints: preserve Phase 1, never overwrite newer work with the ZIP, work on
+  a feature branch, never force push, never touch main, no unnecessary dependencies, never claim what was not verified, never
+  weaken a test. Output: a requirement table, working commits and a final report.
+  Summary of answer: a table of every requirement with its real state, and 9 bugs in the existing code. The most serious: a
+  payment could be sent to the biller twice, because a failed claim was never noticed.
+  Verdict: accepted. Each bug was then shown in the code or by a test before it was fixed.
+
+8.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Refactoring, design patterns
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: complete the five patterns.
+  Summary of answer: State, Observer and Command.
+  Verdict: State and Observer accepted. Command rejected: the jobs are already rows in a table, so command objects would add a
+  layer and no behaviour. Adapter, Strategy and Chain of Responsibility were already there.
+
+9.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Testing
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: test the 8 hard cases against a real database.
+  Summary of answer: an integration suite that recreates a database, with the usual ports 5432 and 5672 as defaults.
+  Verdict: fixed. The defaults were dangerous. One run without settings reached the PayLink stack that was already running on
+  the laptop and created a test database and a queue there. No PayLink data was changed, and both were removed. The suite now
+  has its own containers on other ports.
+
+10.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Testing
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: test that a payment survives a crash and a lost callback.
+  Summary of answer: one test for both, with the expected balances.
+  Verdict: fixed. The expected balance was calculated wrongly, and the "crash" was not a crash. It became two tests, and one of
+  them really stops the payment between the hold and the biller.
+
+11.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Testing, CI
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: one coverage report for unit and integration tests.
+  Summary of answer: run both as projects of one Jest process.
+  Verdict: fixed. The settings of the integration tests leaked into the unit tests and broke 7 of them. The settings now
+  stay inside the integration setup. The unit tests were not changed.
+
+12.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Architecture, Docker
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: run Notifications and Reconciliation as a second process.
+  Summary of answer: worker modules next to the API modules, in the same files.
+  Verdict: fixed. All tests passed, but the container did not start: the files also loaded the login module, which needs the JWT
+  secret. Giving the worker the secret was the quick solution and was rejected. The files were split.
+
+13.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Performance
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: 100 payments per second for one minute.
+  Summary of answer: a larger connection pool and a faster outbox, with one API process.
+  Verdict: fixed. The load test failed: 1,126 failed requests and a median of 22 seconds. A CPU profile showed one busy
+  JavaScript thread. With four API processes the same test passed: 0 failed requests and a median of 0.13 seconds.
+
+14.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Docker
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: add the worker to docker-compose.yml.
+  Summary of answer: a script that replaced a part of the file.
+  Verdict: fixed. It matched the wrong line and left half of the old text, so the file was not valid YAML. "docker compose
+  config" found it before the commit.
+
+15.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Deployment
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: local deployment with a health check and rollback.
+  Summary of answer: scripts/deploy.mjs, which tags images by commit and returns to the previous version.
+  Verdict: accepted after a test with a version that was broken on purpose. It was refused and the previous version came back.
+
+16.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: Reconciliation
+  Tool and model: Claude Code, Claude Opus 5.5
+  Task: hard case 7 and the end of Unknown payments, test first.
+  Summary of answer: 6 failing tests, then the code. Unknown payments are completed or refunded from the settlement file, and
+  differences wait for support.
+  Verdict: accepted. The tests also showed that hard case 7 could never have worked before: the status text was longer than its
+  database column.
+
+## Numbers
+
+| | Entries | Accepted | Fixed | Rejected in part |
+|---|---|---|---|---|
+| Phase 1 (1 to 6) | 6 | 4 | 2 | 0 |
+| Phase 2 (7 to 16) | 10 | 3 | 6 | 1 |
+| Total | 16 | 7 | 8 | 1 |

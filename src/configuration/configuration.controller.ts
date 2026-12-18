@@ -2,6 +2,8 @@
 import {
   Body,
   Controller,
+  Get,
+  Post,
   Patch,
   Param,
   Req,
@@ -14,6 +16,8 @@ import {
   ApiBearerAuth,
   ApiOperation,
   ApiParam,
+  ApiConflictResponse,
+  ApiCreatedResponse,
   ApiOkResponse,
   ApiBadRequestResponse,
   ApiUnauthorizedResponse,
@@ -26,6 +30,8 @@ import { BillerAdminGuard } from '../biller/guards/biller-admin.guard';
 
 import { ConfigurationService } from './configuration.service';
 import { UpdatePaymentSettingsDto } from './dto/update-payment-settings.dto';
+import { AccountActionDto } from '../accounts/account-action.dto';
+import { CreatePromotionDto } from './dto/create-promotion.dto';
 import { UpdateFeeRuleDto } from './dto/update-fee-rule.dto';
 
 interface AuthenticatedRequest {
@@ -101,6 +107,49 @@ export class ConfigurationController {
       serviceId,
       request.user.sub,
       dto,
+    );
+  }
+
+  @Get('payment-settings')
+  @ApiOperation({ summary: 'Get payment and fraud configuration (Admin only)' })
+  @ApiOkResponse({ description: 'Current settings' })
+  getPaymentSettings() {
+    return this.configurationService.getPaymentSettings();
+  }
+
+  @Get('promotions')
+  @ApiOperation({ summary: 'List promotions (Admin only)' })
+  @ApiOkResponse({ description: 'Promotions, newest first' })
+  listPromotions() {
+    return this.configurationService.listPromotions();
+  }
+
+  @Post('promotions')
+  @ApiOperation({ summary: 'Start a zero-fee promotion (Admin only)' })
+  @ApiCreatedResponse({ description: 'Promotion created' })
+  @ApiBadRequestResponse({ description: 'Invalid dates' })
+  @ApiNotFoundResponse({ description: 'Biller not found' })
+  @ApiConflictResponse({ description: 'Another promotion overlaps' })
+  createPromotion(
+    @Body() dto: CreatePromotionDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.configurationService.createPromotion(dto, request.user.sub);
+  }
+
+  @Patch('promotions/:id/end')
+  @ApiOperation({ summary: 'End a promotion early (Admin only)' })
+  @ApiOkResponse({ description: 'Promotion ended' })
+  @ApiNotFoundResponse({ description: 'Active promotion not found' })
+  endPromotion(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AccountActionDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.configurationService.endPromotion(
+      id,
+      request.user.sub,
+      dto.reason,
     );
   }
 }

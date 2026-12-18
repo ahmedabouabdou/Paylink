@@ -2,6 +2,7 @@
 import {
   Controller,
   Patch,
+  Post,
   Param,
   Body,
   Req,
@@ -14,6 +15,8 @@ import {
   ApiBearerAuth,
   ApiOperation,
   ApiParam,
+  ApiConflictResponse,
+  ApiCreatedResponse,
   ApiOkResponse,
   ApiBadRequestResponse,
   ApiUnauthorizedResponse,
@@ -25,6 +28,9 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 import { AccountSupportGuard } from './account-support.guard';
 import { AccountManagementService } from './account-management.service';
+import { BillerAdminGuard } from '../biller/guards/biller-admin.guard';
+import { CreateStaffDto } from './create-staff.dto';
+import { StaffService } from './staff.service';
 import { AccountActionDto } from './account-action.dto';
 
 interface AuthenticatedRequest {
@@ -40,7 +46,25 @@ interface AuthenticatedRequest {
 export class AccountsController {
   constructor(
     private readonly accountService: AccountManagementService,
+    private readonly staffService: StaffService,
   ) {}
+
+  @Post()
+  @UseGuards(JwtAuthGuard, BillerAdminGuard)
+  @ApiOperation({
+    summary: 'Create an agent, support or admin account (Admin only)',
+  })
+  @ApiCreatedResponse({ description: 'Staff account created' })
+  @ApiBadRequestResponse({ description: 'Invalid account data' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
+  @ApiForbiddenResponse({ description: 'Admin access required' })
+  @ApiConflictResponse({ description: 'Phone or email already registered' })
+  createStaff(
+    @Body() dto: CreateStaffDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.staffService.create(dto, request.user.sub);
+  }
 
   @Patch(':accountId/block')
   @UseGuards(JwtAuthGuard, AccountSupportGuard)

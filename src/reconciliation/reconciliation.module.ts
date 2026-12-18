@@ -1,15 +1,13 @@
-
 import { Module } from '@nestjs/common';
-import { ReconciliationController } from './reconciliation.controller';
-import { ReconciliationService } from './reconciliation.service';
-import { ReconciliationWorker } from './reconciliation.worker';
 
+import { AuthModule } from '../auth/auth.module';
+import { ReconciliationController } from './reconciliation.controller';
+import { RECONCILIATION_PROVIDERS } from './reconciliation.providers';
+
+/** API side: upload settlement files and review the reports. */
 @Module({
+  imports: [AuthModule],
   controllers: [ReconciliationController],
-  providers: [
-    ReconciliationService,
-    ReconciliationWorker,
-  ],
-  exports: [ReconciliationService],
+  providers: RECONCILIATION_PROVIDERS,
 })
 export class ReconciliationModule {}

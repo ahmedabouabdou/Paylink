@@ -21,6 +21,7 @@ describe('ConfigurationService', () => {
     { setting_key: 'velocity.max_payments', setting_value: '5' },
     { setting_key: 'velocity.window_seconds', setting_value: '60' },
     { setting_key: 'velocity.block_minutes', setting_value: '10' },
+    { setting_key: 'commission.rate_percent', setting_value: '40' },
   ];
 
   beforeEach(() => {

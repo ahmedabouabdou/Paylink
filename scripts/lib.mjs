@@ -1,5 +1,15 @@
-// Small helpers shared by the check scripts. Node 18+, no dependencies.
-export const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+// Small helpers shared by the check scripts. Node 20+, no dependencies.
+import { randomUUID } from "node:crypto";
+
+// Administrator credentials and ports come from .env, like in docker compose.
+try {
+  process.loadEnvFile();
+} catch {
+  // No .env: the variables must come from the shell.
+}
+
+export const BASE =
+  process.env.BASE_URL ?? `http://localhost:${process.env.APP_PORT || 3000}`;
 
 export async function api(method, path, { token, body, headers = {} } = {}) {
   const res = await fetch(`${BASE}${path}`, {
@@ -38,29 +48,60 @@ export const toCents = (amount) => {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 };
 
+export async function login(phone, password) {
+  const data = must(
+    await api("POST", "/auth/login", { body: { phone, password } }),
+    `Login of ${phone}`,
+  );
+  return { id: data.account.id, phone, token: data.accessToken };
+}
+
+// The API creates this administrator at its first start.
 export async function loginAdmin() {
-  const phone = process.env.ADMIN_PHONE ?? "+201000000001";
-  const password = process.env.ADMIN_PASSWORD ?? "SecurePass123";
-
-  let res = await api("POST", "/auth/login", { body: { phone, password } });
-  if (res.status === 401) {
-    await api("POST", "/auth/register", {
-      body: { fullName: "Demo Admin", phone, password },
-    });
-    res = await api("POST", "/auth/login", { body: { phone, password } });
-  }
-  must(res, "Admin login");
-
-  if (res.data.account.role !== "ADMIN") {
-    console.error(
-      `\nThe account ${phone} exists but is not an ADMIN.\n` +
-        `Run this once, then run the script again:\n\n` +
-        `  docker compose exec db psql -U paylink -d paylink -c ` +
-        `"UPDATE accounts SET role='ADMIN' WHERE phone='${phone}';"\n`,
-    );
+  const { ADMIN_PHONE: phone, ADMIN_PASSWORD: password } = process.env;
+  if (!phone || !password) {
+    console.error("Set ADMIN_PHONE and ADMIN_PASSWORD, or run setup-env.mjs.");
     process.exit(2);
   }
-  return res.data.accessToken;
+  return (await login(phone, password)).token;
+}
+
+export const randomPhone = () =>
+  `+2010${Math.floor(10000000 + Math.random() * 90000000)}`;
+
+export async function createStaff(adminToken, role) {
+  const phone = randomPhone();
+  const password = randomUUID();
+  must(
+    await api("POST", "/accounts", {
+      token: adminToken,
+      body: { fullName: `Demo ${role}`, phone, password, role },
+    }),
+    `Create ${role}`,
+  );
+  return login(phone, password);
+}
+
+// A service of the seeded catalogue, for example "ELECTROCO".
+export async function seededService(code) {
+  const billers = must(await api("GET", "/billers"), "List billers");
+  const biller = billers.find((item) => item.code === code);
+  const [service] = must(
+    await api("GET", `/billers/${biller.id}/services`),
+    "List services",
+  );
+  const [field] = must(
+    await api(
+      "GET",
+      `/billers/${biller.id}/services/${service.id}/input-fields`,
+    ),
+    "List input fields",
+  );
+  return {
+    billerId: biller.id,
+    serviceId: service.id,
+    customerInput: { [field.name]: "01012345678" },
+  };
 }
 
 // Creates a fresh biller + service + input field + integration + fee rule.
@@ -126,7 +167,7 @@ export async function createDemoService(
 }
 
 export async function createCustomer(topUp = "100.00") {
-  const phone = `+2010${Math.floor(10000000 + Math.random() * 90000000)}`;
+  const phone = randomPhone();
   const password = "SecurePass123";
 
   must(
@@ -135,27 +176,25 @@ export async function createCustomer(topUp = "100.00") {
     }),
     "Register customer",
   );
-  const login = must(
-    await api("POST", "/auth/login", { body: { phone, password } }),
-    "Customer login",
-  );
+  const customer = await login(phone, password);
   must(
     await api("POST", "/wallet/top-up", {
-      token: login.accessToken,
+      token: customer.token,
       headers: { "Idempotency-Key": `topup-${phone}` },
       body: { amount: topUp },
     }),
     "Top up",
   );
 
-  return { phone, token: login.accessToken };
+  return customer;
 }
 
 export function payBill(
   token,
-  { billerId, serviceId },
+  { billerId, serviceId, customerInput = { accountNumber: "123456" } },
   billAmount,
-  idempotencyKey,
+  idempotencyKey = randomUUID(),
+  customerAccountId,
 ) {
   return api("POST", "/payments", {
     token,
@@ -164,7 +203,8 @@ export function payBill(
       billerId,
       serviceId,
       billAmount,
-      customerInput: { accountNumber: "123456" },
+      customerInput,
+      customerAccountId,
     },
   });
 }

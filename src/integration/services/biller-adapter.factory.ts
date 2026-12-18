@@ -19,6 +19,14 @@ export class BillerAdapterFactory {
     private readonly adapters: BillerAdapter[],
   ) {}
 
+  supports(providerCode: string): boolean {
+    const normalizedCode = providerCode.trim().toUpperCase();
+
+    return this.adapters.some(
+      (item) => item.providerCode.toUpperCase() === normalizedCode,
+    );
+  }
+
   getAdapter(providerCode: string): BillerAdapter {
     const normalizedCode = providerCode.trim().toUpperCase();
 

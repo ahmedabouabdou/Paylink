@@ -2,6 +2,7 @@
 //  ElectroCo :4001  REST/JSON, fast, can delay 12s
 //  AquaCo    :4002  XML, 2-4s, error codes, rejects amount > bill
 //  TopUpNet  :4003  replies ACCEPTED, then calls back (can duplicate)
+//  SMS/push  :4004  notification gateway, can be switched off
 // Switches: env vars at start, or at runtime via POST /__control (JSON body).
 import http from "http";
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -21,6 +22,7 @@ const state = {
     duplicateCallbacks: Number(process.env.TOPUPNET_DUPLICATES || 0),
     result: process.env.TOPUPNET_RESULT || "SUCCESS",
   },
+  gateway: { down: process.env.GATEWAY_DOWN === "true" },
 };
 const seen = { electro: new Map(), aqua: new Map(), topup: new Map() };
 
@@ -225,7 +227,7 @@ http
       errorMessage: "ElectroCo v2 endpoint not found",
     });
   })
-  .listen(4001);
+  .listen(Number(process.env.ELECTROCO_PORT || 4001));
   
 
 // ---------- AquaCo (XML) ----------
@@ -280,7 +282,7 @@ http
     }
     send(res, 404, xmlResp("99", "Not found"), X);
   })
-  .listen(4002);
+  .listen(Number(process.env.AQUACO_PORT || 4002));
 
 // ---------- TopUpNet (async + callback) ----------
 http
@@ -318,7 +320,10 @@ http
             try {
               await fetch(s.callbackUrl, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-TopUpNet-Token": process.env.TOPUPNET_CALLBACK_SECRET || "",
+                },
                 body: payload,
               });
             } catch (e) {
@@ -331,6 +336,29 @@ http
     }
     send(res, 404, { error: "not found" });
   })
-  .listen(4003);
+  .listen(Number(process.env.TOPUPNET_PORT || 4003));
 
-console.log("Mock billers up: ElectroCo 4001, AquaCo 4002, TopUpNet 4003");
+// ---------- Notification gateway (SMS, email, push) ----------
+const delivered = [];
+http
+  .createServer(async (req, res) => {
+    const s = state.gateway;
+    if (req.url === "/health") return send(res, 200, { ok: true });
+    if (req.url === "/__control" && req.method === "POST")
+      return control("gateway", s)(req, res);
+    if (req.url === "/messages" && req.method === "GET")
+      return send(res, 200, delivered);
+    if (req.url === "/messages" && req.method === "POST") {
+      const message = JSON.parse((await body(req)) || "{}");
+      if (s.down) return send(res, 503, { error: "gateway is down" });
+      delivered.push(message);
+      if (delivered.length > 1000) delivered.shift();
+      return send(res, 202, { accepted: true });
+    }
+    send(res, 404, { error: "not found" });
+  })
+  .listen(Number(process.env.GATEWAY_PORT || 4004));
+
+console.log(
+  "Mock billers up: ElectroCo, AquaCo, TopUpNet and the notification gateway",
+);

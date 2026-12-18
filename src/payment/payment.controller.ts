@@ -9,6 +9,7 @@ import {
   UseGuards,
   Get,
   Param,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -141,4 +142,24 @@ export class PaymentController {
     return this.paymentService.findPaymentByReference(reference);
   }
 
+  @Get()
+  @ApiOperation({ summary: 'List my 50 most recent payments' })
+  @ApiOkResponse({ description: 'Payments made by or for the account' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
+  listPayments(@Req() request: AuthenticatedRequest) {
+    return this.paymentService.listOwnPayments(request.user.sub);
+  }
+
+  @Get(':paymentId')
+  @ApiOperation({ summary: 'Get the current status of one of my payments' })
+  @ApiParam({ name: 'paymentId', description: 'Payment UUID' })
+  @ApiOkResponse({ description: 'Payment status' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
+  @ApiNotFoundResponse({ description: 'Payment not found' })
+  getPayment(
+    @Req() request: AuthenticatedRequest,
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+  ) {
+    return this.paymentService.listOwnPayments(request.user.sub, paymentId);
+  }
 }

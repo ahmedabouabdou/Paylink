@@ -11,6 +11,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { createHash, randomUUID } from 'crypto';
 
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { InputFieldRow, validateCustomerInput } from './customer-input';
 import { FeeCalculatorService } from './fee-calculator.service';
 import { WalletService } from '../wallet/wallet.service';
 import { BillerSubmissionService } from './biller-submission.service';
@@ -314,7 +315,9 @@ export class PaymentService {
         to_status,
         reason
       )
-      VALUES ($1, NULL, 'Rejected', $2)
+      VALUES
+        ($1, NULL, 'Initiated', 'Payment request created'),
+        ($1, 'Initiated', 'Rejected', $2)
       `,
       [paymentId, reason],
     );
@@ -565,6 +568,12 @@ export class PaymentService {
             'No active integration configured for this biller',
           );
         }
+
+        const inputFields: InputFieldRow[] = await manager.query(
+          `SELECT name, pattern, required FROM input_fields WHERE service_id = $1`,
+          [dto.serviceId],
+        );
+        validateCustomerInput(dto.customerInput, inputFields);
 
         const billAmount = centsToMoney(moneyToCents(dto.billAmount));
 
@@ -871,6 +880,40 @@ export class PaymentService {
       },
       createdPayment,
     );
+  }
+
+  // Customers and agents follow the payments they own or made.
+  async listOwnPayments(accountId: string, paymentId?: string) {
+    const rows = await this.dataSource.query(
+      `
+      SELECT
+        p.id AS "paymentId",
+        p.reference,
+        b.name AS biller,
+        s.name AS service,
+        p.bill_amount::text AS "billAmount",
+        p.fee_amount::text AS "feeAmount",
+        p.total_amount::text AS "totalAmount",
+        p.status,
+        p.failure_reason AS "reason",
+        p.created_at AS "createdAt",
+        p.completed_at AS "completedAt"
+      FROM payments p
+      INNER JOIN billers b ON b.id = p.biller_id
+      INNER JOIN biller_services s ON s.id = p.service_id
+      WHERE (p.customer_account_id = $1 OR p.agent_account_id = $1)
+        AND ($2::uuid IS NULL OR p.id = $2)
+      ORDER BY p.created_at DESC
+      LIMIT 50
+      `,
+      [accountId, paymentId ?? null],
+    );
+
+    if (paymentId && rows.length === 0) {
+      throw new NotFoundException('Payment not found');
+    }
+
+    return paymentId ? rows[0] : rows;
   }
 
   // SUPPORT: Search payment by reference with complete history.

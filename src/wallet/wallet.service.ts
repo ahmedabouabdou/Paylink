@@ -249,20 +249,14 @@ export class WalletService {
     const normalizedAmount = centsToMoney(amountCents);
     const normalizedKey = idempotencyKey.trim();
 
-    const requestHash = createHash('sha256')
-      .update(`WALLET_TOPUP:${normalizedAmount}`)
-      .digest('hex');
-
-    try {
-      return await this.dataSource.transaction(async (manager) => {
+    return this.idempotent(
+      accountId,
+      normalizedKey,
+      `WALLET_TOPUP:${normalizedAmount}`,
+      async (manager) => {
         // Verify the account is still permitted to use the wallet.
         const accounts = await manager.query(
-          `
-          SELECT id, role, status
-          FROM accounts
-          WHERE id = $1
-          FOR SHARE
-          `,
+          `SELECT id, role, status FROM accounts WHERE id = $1 FOR SHARE`,
           [accountId],
         );
 
@@ -282,27 +276,9 @@ export class WalletService {
           );
         }
 
-        // Reserve the idempotency key.
-        await manager.query(
-          `
-          INSERT INTO idempotency_records (
-            account_id,
-            idempotency_key,
-            request_hash
-          )
-          VALUES ($1, $2, $3)
-          `,
-          [accountId, normalizedKey, requestHash],
-        );
-
         // Serialize wallet balance changes.
         const wallets: WalletRow[] = await manager.query(
-          `
-          SELECT id, currency
-          FROM wallets
-          WHERE account_id = $1
-          FOR UPDATE
-          `,
+          `SELECT id, currency FROM wallets WHERE account_id = $1 FOR UPDATE`,
           [accountId],
         );
 
@@ -312,61 +288,26 @@ export class WalletService {
 
         const wallet = wallets[0];
 
-        
-        const topUpEntries: LedgerAuditEntry[] =
-        await manager.query(
-         `
-        INSERT INTO ledger_entries (
-        wallet_id,
-        entry_type,
-        bucket,
-        amount,
-        reason
-        )
-        VALUES (
-        $1,
-        'TOPUP',
-        'AVAILABLE',
-        $2,
-        $3
-        )
-        RETURNING
-        id,
-        wallet_id,
-        payment_id,
-        entry_type,
-        bucket,
-        amount::text AS amount,
-        reason
-        `,
-    [
-      wallet.id,
-      normalizedAmount,
-      'Development simulated wallet top-up',
-    ],
-  );
-
-for (const entry of topUpEntries) {
-  await this.recordLedgerAudit(
-    manager,
-    accountId,
-    'WALLET_TOPUP',
-    entry,
-  );
-}
-
+        await this.appendEntries(manager, accountId, 'WALLET_TOPUP', [
+          {
+            walletId: wallet.id,
+            paymentId: null,
+            type: 'TOPUP',
+            amount: normalizedAmount,
+            reason: 'Development simulated wallet top-up',
+          },
+        ]);
 
         const balanceRows = await manager.query(
           `
           SELECT COALESCE(SUM(amount), 0)::text AS balance
           FROM ledger_entries
-          WHERE wallet_id = $1
-            AND bucket = 'AVAILABLE'
+          WHERE wallet_id = $1 AND bucket = 'AVAILABLE'
           `,
           [wallet.id],
         );
 
-        const response = {
+        return {
           message: 'Simulated wallet top-up completed',
           walletId: wallet.id,
           currency: wallet.currency,
@@ -375,58 +316,188 @@ for (const entry of topUpEntries) {
             moneyToCents(balanceRows[0].balance),
           ),
         };
+      },
+    );
+  }
+
+  // Agent cash: the customer hands cash to the agent, whose float pays for it.
+  async cashTopUp(
+    agentAccountId: string,
+    customerAccountId: string,
+    amount: string,
+    idempotencyKey: string,
+  ) {
+    const amountCents = moneyToCents(amount);
+    const normalizedAmount = centsToMoney(amountCents);
+
+    return this.idempotent(
+      agentAccountId,
+      idempotencyKey,
+      `AGENT_CASH:${customerAccountId}:${normalizedAmount}`,
+      async (manager) => {
+        // Accounts first, then wallets, both in id order: no deadlocks.
+        const accounts: { id: string; role: string; status: string }[] =
+          await manager.query(
+            `
+            SELECT id, role, status FROM accounts
+            WHERE id = ANY($1::uuid[])
+            ORDER BY id
+            FOR SHARE
+            `,
+            [[agentAccountId, customerAccountId]],
+          );
+        const agent = accounts.find(({ id }) => id === agentAccountId);
+        const customer = accounts.find(({ id }) => id === customerAccountId);
+
+        if (customer?.role !== 'CUSTOMER') {
+          throw new NotFoundException('Customer was not found');
+        }
+
+        if (
+          agent?.role !== 'AGENT' ||
+          agent.status !== 'ACTIVE' ||
+          customer.status !== 'ACTIVE'
+        ) {
+          throw new ForbiddenException(
+            'Cash top-ups need an active agent and an active customer',
+          );
+        }
+
+        const wallets: { id: string; account_id: string }[] =
+          await manager.query(
+            `
+            SELECT id, account_id FROM wallets
+            WHERE account_id = ANY($1::uuid[])
+            ORDER BY id
+            FOR UPDATE
+            `,
+            [[agentAccountId, customerAccountId]],
+          );
+        const walletOf = (accountId: string) =>
+          wallets.find((wallet) => wallet.account_id === accountId)!.id;
+
+        const balances = await manager.query(
+          `
+          SELECT COALESCE(SUM(amount), 0)::text AS balance
+          FROM ledger_entries
+          WHERE wallet_id = $1 AND bucket = 'AVAILABLE'
+          `,
+          [walletOf(agentAccountId)],
+        );
+
+        if (moneyToCents(balances[0].balance) < amountCents) {
+          throw new ConflictException(
+            'The agent wallet balance is too low for this cash top-up',
+          );
+        }
+
+        const entry = { paymentId: null, type: 'TOPUP' };
+        await this.appendEntries(manager, agentAccountId, 'AGENT_CASH_TOPUP', [
+          {
+            ...entry,
+            walletId: walletOf(agentAccountId),
+            amount: `-${normalizedAmount}`,
+            reason: 'Cash received from a customer',
+          },
+          {
+            ...entry,
+            walletId: walletOf(customerAccountId),
+            amount: normalizedAmount,
+            reason: 'Cash top-up at an agent',
+          },
+        ]);
+
+        return {
+          message: 'Cash top-up completed',
+          customerAccountId,
+          amount: normalizedAmount,
+        };
+      },
+    );
+  }
+
+  // Return a completed payment to the customer, paid by PayLink's wallet.
+  async refundCompletedPayment(
+    manager: EntityManager,
+    actorAccountId: string,
+    walletId: string,
+    paymentId: string,
+    amount: string,
+    reason: string,
+  ): Promise<void> {
+    const entry = { paymentId, type: 'REFUND', reason };
+
+    await this.appendEntries(manager, actorAccountId, 'PAYMENT_REFUNDED', [
+      {
+        ...entry,
+        walletId: await this.platformWalletId(manager),
+        amount: `-${amount}`,
+      },
+      { ...entry, walletId, amount },
+    ]);
+  }
+
+  /**
+   * Runs the work once per account and key, and replays the stored response
+   * afterwards. The key is reserved in the same transaction as the work.
+   */
+  private async idempotent<T extends object>(
+    accountId: string,
+    key: string,
+    fingerprint: string,
+    work: (manager: EntityManager) => Promise<T>,
+  ): Promise<T | Record<string, unknown>> {
+    const requestHash = createHash('sha256').update(fingerprint).digest('hex');
+
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        await manager.query(
+          `
+          INSERT INTO idempotency_records (
+            account_id, idempotency_key, request_hash
+          )
+          VALUES ($1, $2, $3)
+          `,
+          [accountId, key, requestHash],
+        );
+
+        const response = await work(manager);
 
         await manager.query(
           `
-          UPDATE idempotency_records
-          SET response_body = $1
-          WHERE account_id = $2
-            AND idempotency_key = $3
+          UPDATE idempotency_records SET response_body = $3
+          WHERE account_id = $1 AND idempotency_key = $2
           `,
-          [
-            JSON.stringify(response),
-            accountId,
-            normalizedKey,
-          ],
+          [accountId, key, JSON.stringify(response)],
         );
 
         return response;
       });
     } catch (error: unknown) {
-      const dbError = error as { code?: string };
-
-      if (dbError.code === '23505') {
-        const existing: ExistingTopUpRow[] =
-          await this.dataSource.query(
-            `
-            SELECT request_hash, response_body
-            FROM idempotency_records
-            WHERE account_id = $1
-              AND idempotency_key = $2
-            `,
-            [accountId, normalizedKey],
-          );
-
-        if (existing.length === 0) {
-          throw error;
-        }
-
-        if (existing[0].request_hash !== requestHash) {
-          throw new ConflictException(
-            'This request key was already used with a different amount',
-          );
-        }
-
-        if (!existing[0].response_body) {
-          throw new ConflictException(
-            'This top-up request is still being processed',
-          );
-        }
-
-        return existing[0].response_body;
+      if ((error as { code?: string }).code !== '23505') {
+        throw error;
       }
 
-      throw error;
+      const existing: ExistingTopUpRow[] = await this.dataSource.query(
+        `
+        SELECT request_hash, response_body
+        FROM idempotency_records
+        WHERE account_id = $1 AND idempotency_key = $2
+        `,
+        [accountId, key],
+      );
+
+      if (existing[0]?.request_hash !== requestHash) {
+        throw new ConflictException(
+          'This Idempotency-Key was already used for a different request',
+        );
+      }
+
+      if (!existing[0].response_body) {
+        throw new ConflictException('This request is still being processed');
+      }
+
+      return existing[0].response_body;
     }
   }
 
@@ -674,7 +745,84 @@ for (const entry of releaseEntries) {
 
   }
 
-  // Credit 40% commission after an agent-assisted payment completes.
+  // Credit PayLink's own wallet with the service fee of a completed payment.
+  async creditFeeIncome(
+    manager: EntityManager,
+    paymentId: string,
+    feeAmount: string,
+  ): Promise<void> {
+    // The fee is zero during a promotion, and the ledger has no zero entries.
+    if (moneyToCents(feeAmount) === 0n) {
+      return;
+    }
+
+    // Insert only: locking the shared wallet would serialize all payments.
+    await this.appendEntries(manager, null, 'FEE_INCOME_CREDITED', [
+      {
+        walletId: await this.platformWalletId(manager),
+        paymentId,
+        type: 'FEE_INCOME',
+        amount: feeAmount,
+        reason: 'Service fee of completed payment',
+      },
+    ]);
+  }
+
+  private async platformWalletId(manager: EntityManager): Promise<string> {
+    const wallets: { id: string }[] = await manager.query(
+      `
+      SELECT w.id
+      FROM wallets w
+      INNER JOIN accounts a ON a.id = w.account_id
+      WHERE a.role = 'PLATFORM'
+      `,
+    );
+
+    if (wallets.length !== 1) {
+      throw new ConflictException('The PayLink platform wallet is missing');
+    }
+
+    return wallets[0].id;
+  }
+
+  // Add entries to AVAILABLE balances, each with its audit record.
+  private async appendEntries(
+    manager: EntityManager,
+    actorAccountId: string | null,
+    action: string,
+    entries: {
+      walletId: string;
+      paymentId: string | null;
+      type: string;
+      amount: string;
+      reason: string;
+    }[],
+  ): Promise<void> {
+    for (const entry of entries) {
+      const rows: LedgerAuditEntry[] = await manager.query(
+        `
+        INSERT INTO ledger_entries (
+          wallet_id, payment_id, entry_type, bucket, amount, reason
+        )
+        VALUES ($1, $2, $3, 'AVAILABLE', $4, $5)
+        RETURNING
+          id, wallet_id, payment_id, entry_type, bucket,
+          amount::text AS amount, reason
+        `,
+        [
+          entry.walletId,
+          entry.paymentId,
+          entry.type,
+          entry.amount,
+          entry.reason,
+        ],
+      );
+
+      await this.recordLedgerAudit(manager, actorAccountId, action, rows[0]);
+    }
+  }
+
+  // Credit the commission after an agent-assisted payment completes.
   async creditAgentCommission(
     manager: EntityManager,
     agentAccountId: string,
@@ -785,6 +933,17 @@ for (const entry of releaseEntries) {
         },
       );
     }
+
+    // PayLink pays the commission out of its fee income.
+    await this.appendEntries(manager, null, 'AGENT_COMMISSION_PAID', [
+      {
+        walletId: await this.platformWalletId(manager),
+        paymentId,
+        type: 'COMMISSION',
+        amount: `-${normalizedCommission}`,
+        reason: 'Agent commission for completed payment',
+      },
+    ]);
 
   }
 
