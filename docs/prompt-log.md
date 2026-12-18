@@ -410,11 +410,13 @@ Entries 7 to 16 are one working session on 18 December 2026. One long instructio
 worked by itself. "Task" is the step that Claude Code took under that instruction, not a separate prompt. Claude Code wrote
 these entries from what happened in the session.
 
+The three of us wrote the instruction together. The session ran on Abouabdou's computer, so its commits are under that account.
+
 > TEAM, before submission: read each verdict and change it if you disagree. Add your own Phase 2 prompts from 11 to 18
 > December. They are not in this file, and the AI cannot know them.
 
 7.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Analysis and planning
   Tool and model: Claude Code, Claude Opus 5.5
   Prompt (shortened): Role: senior software engineer, technical lead and autonomous coding agent. Context: the brief (PDF), the
@@ -427,7 +429,7 @@ these entries from what happened in the session.
   Verdict: accepted. Each bug was then shown in the code or by a test before it was fixed.
 
 8.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Refactoring, design patterns
   Tool and model: Claude Code, Claude Opus 5.5
   Task: complete the five patterns.
@@ -436,7 +438,7 @@ these entries from what happened in the session.
   layer and no behaviour. Adapter, Strategy and Chain of Responsibility were already there.
 
 9.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Testing
   Tool and model: Claude Code, Claude Opus 5.5
   Task: test the 8 hard cases against a real database.
@@ -446,7 +448,7 @@ these entries from what happened in the session.
   has its own containers on other ports.
 
 10.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Testing
   Tool and model: Claude Code, Claude Opus 5.5
   Task: test that a payment survives a crash and a lost callback.
@@ -455,7 +457,7 @@ these entries from what happened in the session.
   them really stops the payment between the hold and the biller.
 
 11.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Testing, CI
   Tool and model: Claude Code, Claude Opus 5.5
   Task: one coverage report for unit and integration tests.
@@ -464,7 +466,7 @@ these entries from what happened in the session.
   stay inside the integration setup. The unit tests were not changed.
 
 12.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Architecture, Docker
   Tool and model: Claude Code, Claude Opus 5.5
   Task: run Notifications and Reconciliation as a second process.
@@ -473,7 +475,7 @@ these entries from what happened in the session.
   secret. Giving the worker the secret was the quick solution and was rejected. The files were split.
 
 13.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Performance
   Tool and model: Claude Code, Claude Opus 5.5
   Task: 100 payments per second for one minute.
@@ -482,7 +484,7 @@ these entries from what happened in the session.
   JavaScript thread. With four API processes the same test passed: 0 failed requests and a median of 0.13 seconds.
 
 14.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Docker
   Tool and model: Claude Code, Claude Opus 5.5
   Task: add the worker to docker-compose.yml.
@@ -491,7 +493,7 @@ these entries from what happened in the session.
   config" found it before the commit.
 
 15.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Deployment
   Tool and model: Claude Code, Claude Opus 5.5
   Task: local deployment with a health check and rollback.
@@ -499,7 +501,7 @@ these entries from what happened in the session.
   Verdict: accepted after a test with a version that was broken on purpose. It was refused and the previous version came back.
 
 16.Date: 18/12/2026
-  Author: Abouabdou
+  Author: Abouabdou, Gina and Youssef (together)
   Stage: Reconciliation
   Tool and model: Claude Code, Claude Opus 5.5
   Task: hard case 7 and the end of Unknown payments, test first.

@@ -11,7 +11,10 @@ deployment comparison.
 |---|---|---|
 | Youssef Ahmed | Repository and first pipeline, database schema, biller adapters and mock billers, fee strategies, fraud chain, TopUpNet callback, re-query, many unit tests | **TEAM: fill in** |
 | Gina | Wallet, payment processing, accounts, configuration, reconciliation and notifications foundation, ElectroCo v2 | **TEAM: fill in** |
-| Ahmed Abouabdou | Biller catalog, login security, OpenAPI, RabbitMQ outbox, completion of Phase 2 with Claude Code (section 7) | **TEAM: fill in** |
+| Ahmed Abouabdou | Biller catalog, login security, OpenAPI, RabbitMQ outbox | **TEAM: fill in** |
+
+The three of us directed the completion of Phase 2 with Claude Code together (section 7). It ran on Ahmed's computer, so those
+commits are under Ahmed's account.
 
 ## 2. Result
 
