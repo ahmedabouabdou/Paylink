@@ -20,6 +20,8 @@ services:
       RABBITMQ_DEFAULT_USER: paylink
       RABBITMQ_DEFAULT_PASS: change_me
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # Not rabbitmq-diagnostics: during start-up it can create the cookie file
+      # as another user, and then RabbitMQ stops with "eacces".
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/5672"]
       interval: 3s
       retries: 20

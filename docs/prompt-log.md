@@ -530,7 +530,8 @@ Entries 17 to 19 are later requests on the same day.
   Summary of answer: first "a test is unreliable", then "the coverage report does not count the unit tests".
   Verdict: fixed. The coverage mistake was real, but the pipeline still failed after that correction. Repeating the pipeline on
   Linux showed the cause: an error of the RabbitMQ connection that nobody handled. The deploy step also failed, because Windows
-  blocks PowerShell script files. It now uses cmd.
+  blocks PowerShell script files. It now uses cmd. Last, RabbitMQ sometimes did not start. The AI first blamed the ports, which
+  was wrong. Its own health check had locked RabbitMQ out of a file: 8 of 8 starts failed with it, and 0 of 8 without it.
 
 19.Date: 18/12/2026
   Author: Abouabdou asked for the review. Claude Code wrote this prompt and ran it in a separate session.
