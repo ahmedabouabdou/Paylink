@@ -1,8 +1,13 @@
+# Settings shared by both PayLink processes.
+x-runtime: &runtime
+  DATABASE_URL: postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-change_me}@db:5432/${POSTGRES_DB:-paylink}
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-paylink}:${RABBITMQ_PASSWORD:-change_me}@rabbitmq:5672
+
 services:
   db:
     image: postgres:16-alpine
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-paylink}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
@@ -16,17 +21,22 @@ services:
       retries: 10
 
   app:
+    image: paylink-app:${APP_VERSION:-local}
     build: .
+    restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${APP_PORT:-3000}:3000"
     environment:
+      <<: *runtime
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-change_me}@db:5432/${POSTGRES_DB:-paylink}
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?Run node scripts/setup-env.mjs first}
+      ADMIN_PHONE: ${ADMIN_PHONE:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ELECTROCO_URL: http://mock-billers:4001
+      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Run node scripts/setup-env.mjs first}
       AQUACO_URL: http://mock-billers:4002
       TOPUPNET_URL: http://mock-billers:4003
-      RABBITMQ_URL: amqp://${RABBITMQ_USER:-paylink}:${RABBITMQ_PASSWORD:-change_me}@rabbitmq:5672
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:?Run node scripts/setup-env.mjs first}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -35,26 +45,44 @@ services:
       mock-billers:
         condition: service_healthy
 
+  # Same image, second process: Notifications and Reconciliation consumers.
+  worker:
+    image: paylink-app:${APP_VERSION:-local}
+    command: ["node", "dist/worker.main"]
+    restart: unless-stopped
+    environment:
+      <<: *runtime
+      PORT: 3001
+      NOTIFICATION_GATEWAY_URL: http://mock-billers:4004
+    depends_on:
+      # The app builds the image and runs the migrations.
+      app:
+        condition: service_healthy
+
   mock-billers:
+    image: paylink-mock-billers:${APP_VERSION:-local}
     build: ./mock-billers
+    restart: unless-stopped
     ports:
-      - "4001:4001"
-      - "4002:4002"
-      - "4003:4003"
+      - "127.0.0.1:${ELECTROCO_PORT:-4001}:4001"
+      - "127.0.0.1:${AQUACO_PORT:-4002}:4002"
+      - "127.0.0.1:${TOPUPNET_PORT:-4003}:4003"
+      - "127.0.0.1:${GATEWAY_PORT:-4004}:4004"
     environment:
       TOPUPNET_CALLBACK_URL: http://app:3000/callbacks/topupnet
-      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Set ELECTROCO_API_SECRET in .env}
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:?Run node scripts/setup-env.mjs first}
+      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Run node scripts/setup-env.mjs first}
 
   rabbitmq:
     image: rabbitmq:4-management
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-paylink}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change_me}
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       timeout: 5s
       retries: 10
