@@ -108,6 +108,15 @@ export class CompletePhaseTwo1797000007000 implements MigrationInterface {
       ON payments (customer_account_id, created_at);
     `);
 
+    // NOW() is the same for a whole transaction, so steps written together had
+    // equal times and came back in a random order.
+    await queryRunner.query(`
+      ALTER TABLE payment_status_history
+        ALTER COLUMN created_at SET DEFAULT clock_timestamp();
+      ALTER TABLE audit_log
+        ALTER COLUMN created_at SET DEFAULT clock_timestamp();
+    `);
+
     for (const item of CATALOGUE) {
       await this.seed(queryRunner, item);
     }
@@ -165,6 +174,9 @@ export class CompletePhaseTwo1797000007000 implements MigrationInterface {
   // Seeded billers and the platform wallet stay: payments may refer to them.
   async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
+      ALTER TABLE audit_log ALTER COLUMN created_at SET DEFAULT NOW();
+      ALTER TABLE payment_status_history
+        ALTER COLUMN created_at SET DEFAULT NOW();
       DROP INDEX IF EXISTS idx_payments_customer_created;
       DROP INDEX IF EXISTS idx_ledger_payment;
       DROP INDEX IF EXISTS idx_payments_biller_reference;
