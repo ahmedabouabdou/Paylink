@@ -64,6 +64,12 @@ export class CompletePhaseTwo1797000007000 implements MigrationInterface {
       INSERT INTO wallets (account_id) SELECT id FROM platform
     `);
 
+    // Every payment looks this account up, and there must be exactly one.
+    await queryRunner.query(`
+      CREATE UNIQUE INDEX uq_platform_account
+      ON accounts (role) WHERE role = 'PLATFORM'
+    `);
+
     await queryRunner.query(`
       INSERT INTO config_settings (setting_key, setting_value)
       VALUES ('commission.rate_percent', '40')
@@ -177,6 +183,7 @@ export class CompletePhaseTwo1797000007000 implements MigrationInterface {
       ALTER TABLE audit_log ALTER COLUMN created_at SET DEFAULT NOW();
       ALTER TABLE payment_status_history
         ALTER COLUMN created_at SET DEFAULT NOW();
+      DROP INDEX IF EXISTS uq_platform_account;
       DROP INDEX IF EXISTS idx_payments_customer_created;
       DROP INDEX IF EXISTS idx_ledger_payment;
       DROP INDEX IF EXISTS idx_payments_biller_reference;

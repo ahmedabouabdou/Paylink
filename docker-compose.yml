@@ -29,6 +29,9 @@ services:
     environment:
       <<: *runtime
       PORT: 3000
+      # 4 processes x 15 connections, plus the worker, fit PostgreSQL's 100.
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-4}
+      DATABASE_POOL_SIZE: 15
       JWT_SECRET: ${JWT_SECRET:?Run node scripts/setup-env.mjs first}
       ADMIN_PHONE: ${ADMIN_PHONE:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
@@ -53,6 +56,7 @@ services:
     environment:
       <<: *runtime
       PORT: 3001
+      DATABASE_POOL_SIZE: 10
       NOTIFICATION_GATEWAY_URL: http://mock-billers:4004
     depends_on:
       # The app builds the image and runs the migrations.
