@@ -18,6 +18,7 @@ import {
 
 const PORTS = {
   electro: process.env.ELECTROCO_PORT || 4001,
+  aqua: process.env.AQUACO_PORT || 4002,
   gateway: process.env.GATEWAY_PORT || 4004,
 };
 let failures = 0;
@@ -115,6 +116,14 @@ check(
 );
 check("balance [available, held]", await balance(customer), ["253.50", "0.00"]);
 
+await step("AquaCo refuses a payment: it fails and the money comes back");
+await control(PORTS.aqua, { failCode: "01" });
+const refused = await payBill(customer.token, aqua, "40.00");
+await control(PORTS.aqua, { failCode: "" });
+check("status", await statusOf(customer.token, refused.data.paymentId), "Refunded");
+console.log("  Reason:", refused.data.reason);
+check("balance [available, held]", await balance(customer), ["253.50", "0.00"]);
+
 await step("Money stays held while the result of a payment is Unknown");
 await control(PORTS.electro, { failNext: 1 });
 const unknown = await payBill(customer.token, electro, "50.00");
@@ -128,9 +137,9 @@ const messages = await eventually(
       await api("GET", "/notifications", { token: customer.token }),
       "Notifications",
     ),
-  (list) => list.length >= 6 && list.every((item) => item.status === "SENT"),
+  (list) => list.length >= 8 && list.every((item) => item.status === "SENT"),
 );
-check("messages for 3 completed payments", messages.length, 6);
+check("an SMS and a push for each of 4 payments", messages.length, 8);
 console.log(" ", messages[0]?.message);
 
 await step("An agent takes cash, pays for a customer and earns 40% of the fee");
