@@ -9,12 +9,13 @@ deployment comparison.
 
 | Member | Contribution, from the commit history | Role led |
 |---|---|---|
-| Youssef Ahmed | Repository and first pipeline, database schema, biller adapters and mock billers, fee strategies, fraud chain, TopUpNet callback, re-query, many unit tests | **TEAM: fill in** |
-| Gina | Wallet, payment processing, accounts, configuration, reconciliation and notifications foundation, ElectroCo v2 | **TEAM: fill in** |
-| Ahmed Abouabdou | Biller catalog, login security, OpenAPI, RabbitMQ outbox | **TEAM: fill in** |
+| Youssef Ahmed | Database schema, the first pipeline and Docker setup. Adapters for the three billers and their mock servers, bill inquiry, TopUpNet callback and the re-query of Unknown payments. Fee strategies, fraud chain, and the tests of adapters and fraud rules. | **Biller integration, data model and test quality** |
+| Gina | Wallet with ledger and holds, payment processing with its status changes, and biller submission. First versions of notifications and reconciliation. Accounts, fee and limit settings, the ElectroCo v2 change, and the tests of these services. | **Payments, wallet and financial operations** |
+| Ahmed Abouabdou | Biller catalog, adapter factory and the submission job tables. Login and its JWT secret, with tests. OpenAPI documentation of the API. The RabbitMQ outbox that carries events between modules, and the integration of these parts into `main`. | **Platform architecture, security and messaging** |
 
-The three of us directed the completion of Phase 2 with Claude Code together (section 7). It ran on Ahmed's computer, so those
-commits are under Ahmed's account.
+We completed Phase 2 as a team on these foundations. The three of us directed Claude Code together (section 7) for the State
+pattern, the separate worker, refunds, promotions, agent cash, the integration and load tests, the deployment script and the
+documentation. The session ran on Ahmed's computer, so those commits are under Ahmed's account.
 
 ## 2. Result
 
