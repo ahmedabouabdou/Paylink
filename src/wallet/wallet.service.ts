@@ -249,20 +249,14 @@ export class WalletService {
     const normalizedAmount = centsToMoney(amountCents);
     const normalizedKey = idempotencyKey.trim();
 
-    const requestHash = createHash('sha256')
-      .update(`WALLET_TOPUP:${normalizedAmount}`)
-      .digest('hex');
-
-    try {
-      return await this.dataSource.transaction(async (manager) => {
+    return this.idempotent(
+      accountId,
+      normalizedKey,
+      `WALLET_TOPUP:${normalizedAmount}`,
+      async (manager) => {
         // Verify the account is still permitted to use the wallet.
         const accounts = await manager.query(
-          `
-          SELECT id, role, status
-          FROM accounts
-          WHERE id = $1
-          FOR SHARE
-          `,
+          `SELECT id, role, status FROM accounts WHERE id = $1 FOR SHARE`,
           [accountId],
         );
 
@@ -282,27 +276,9 @@ export class WalletService {
           );
         }
 
-        // Reserve the idempotency key.
-        await manager.query(
-          `
-          INSERT INTO idempotency_records (
-            account_id,
-            idempotency_key,
-            request_hash
-          )
-          VALUES ($1, $2, $3)
-          `,
-          [accountId, normalizedKey, requestHash],
-        );
-
         // Serialize wallet balance changes.
         const wallets: WalletRow[] = await manager.query(
-          `
-          SELECT id, currency
-          FROM wallets
-          WHERE account_id = $1
-          FOR UPDATE
-          `,
+          `SELECT id, currency FROM wallets WHERE account_id = $1 FOR UPDATE`,
           [accountId],
         );
 
@@ -312,61 +288,26 @@ export class WalletService {
 
         const wallet = wallets[0];
 
-        
-        const topUpEntries: LedgerAuditEntry[] =
-        await manager.query(
-         `
-        INSERT INTO ledger_entries (
-        wallet_id,
-        entry_type,
-        bucket,
-        amount,
-        reason
-        )
-        VALUES (
-        $1,
-        'TOPUP',
-        'AVAILABLE',
-        $2,
-        $3
-        )
-        RETURNING
-        id,
-        wallet_id,
-        payment_id,
-        entry_type,
-        bucket,
-        amount::text AS amount,
-        reason
-        `,
-    [
-      wallet.id,
-      normalizedAmount,
-      'Development simulated wallet top-up',
-    ],
-  );
-
-for (const entry of topUpEntries) {
-  await this.recordLedgerAudit(
-    manager,
-    accountId,
-    'WALLET_TOPUP',
-    entry,
-  );
-}
-
+        await this.appendEntries(manager, accountId, 'WALLET_TOPUP', [
+          {
+            walletId: wallet.id,
+            paymentId: null,
+            type: 'TOPUP',
+            amount: normalizedAmount,
+            reason: 'Development simulated wallet top-up',
+          },
+        ]);
 
         const balanceRows = await manager.query(
           `
           SELECT COALESCE(SUM(amount), 0)::text AS balance
           FROM ledger_entries
-          WHERE wallet_id = $1
-            AND bucket = 'AVAILABLE'
+          WHERE wallet_id = $1 AND bucket = 'AVAILABLE'
           `,
           [wallet.id],
         );
 
-        const response = {
+        return {
           message: 'Simulated wallet top-up completed',
           walletId: wallet.id,
           currency: wallet.currency,
@@ -375,59 +316,8 @@ for (const entry of topUpEntries) {
             moneyToCents(balanceRows[0].balance),
           ),
         };
-
-        await manager.query(
-          `
-          UPDATE idempotency_records
-          SET response_body = $1
-          WHERE account_id = $2
-            AND idempotency_key = $3
-          `,
-          [
-            JSON.stringify(response),
-            accountId,
-            normalizedKey,
-          ],
-        );
-
-        return response;
-      });
-    } catch (error: unknown) {
-      const dbError = error as { code?: string };
-
-      if (dbError.code === '23505') {
-        const existing: ExistingTopUpRow[] =
-          await this.dataSource.query(
-            `
-            SELECT request_hash, response_body
-            FROM idempotency_records
-            WHERE account_id = $1
-              AND idempotency_key = $2
-            `,
-            [accountId, normalizedKey],
-          );
-
-        if (existing.length === 0) {
-          throw error;
-        }
-
-        if (existing[0].request_hash !== requestHash) {
-          throw new ConflictException(
-            'This request key was already used with a different amount',
-          );
-        }
-
-        if (!existing[0].response_body) {
-          throw new ConflictException(
-            'This top-up request is still being processed',
-          );
-        }
-
-        return existing[0].response_body;
-      }
-
-      throw error;
-    }
+      },
+    );
   }
 
   // Agent cash: the customer hands cash to the agent, whose float pays for it.
