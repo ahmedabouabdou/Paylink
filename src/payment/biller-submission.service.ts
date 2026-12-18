@@ -9,6 +9,8 @@ import { DataSource } from 'typeorm';
 
 import { BillerAdapterFactory } from '../integration/services/biller-adapter.factory';
 
+import { billerTimeoutMs } from '../integration/adapters/http';
+
 import {
   BillerAdapter,
   BillerPaymentRequest,
@@ -28,7 +30,7 @@ type PaymentStatusRow = {
 
 @Injectable()
 export class BillerSubmissionService {
-  private readonly timeoutMs = 10_000;
+  private readonly timeoutMs = billerTimeoutMs();
 
   constructor(
     private readonly dataSource: DataSource,
@@ -220,6 +222,7 @@ export class BillerSubmissionService {
             request.paymentId,
             reason,
             result.response,
+            result.billerReference,
           );
 
         await this.updateJob(
@@ -281,7 +284,7 @@ export class BillerSubmissionService {
     }
   }
 
-  // Apply the fixed 10-second live-biller timeout.
+  // Apply the live-biller timeout.
   private async submitWithTimeout(
     adapter: BillerAdapter,
     request: BillerPaymentRequest,
@@ -293,7 +296,7 @@ export class BillerSubmissionService {
         timer = setTimeout(() => {
           reject(
             new Error(
-              'Biller request timed out after 10 seconds',
+              `Biller request timed out after ${this.timeoutMs / 1000} seconds`,
             ),
           );
         }, this.timeoutMs);
@@ -343,6 +346,8 @@ export class BillerSubmissionService {
           END,
           updated_at = NOW()
       WHERE payment_id = $1
+        -- A callback may already have settled the job.
+        AND status NOT IN ('COMPLETED', 'FAILED')
       `,
       [
         paymentId,

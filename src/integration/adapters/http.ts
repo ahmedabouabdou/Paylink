@@ -1,9 +1,14 @@
+/** Live billers get 10 seconds (brief, section 2.6). */
+export function billerTimeoutMs(): number {
+  return Number(process.env.BILLER_TIMEOUT_MS ?? 10_000);
+}
+
 export function billerUrl(name: string, port: number): string {
   return process.env[name] || `http://localhost:${port}`;
 }
 
 export function fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
+  return fetch(url, { ...init, signal: AbortSignal.timeout(billerTimeoutMs()) });
 }
 
 // A non-2xx answer does not prove failure, so callers treat the throw as "unknown".

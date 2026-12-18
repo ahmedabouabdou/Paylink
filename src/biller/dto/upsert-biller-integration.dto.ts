@@ -1,21 +1,20 @@
 
 import {
   IsBoolean,
-  IsIn,
   IsNotEmpty,
   IsString,
+  MaxLength,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UpsertBillerIntegrationDto {
   @ApiProperty({
-    description: 'Integration provider code',
-    enum: ['ELECTROCO', 'AQUACO', 'TOPUPNET', 'NETCO'],
+    description: 'Provider code of a registered biller adapter',
     example: 'ELECTROCO',
   })
   @IsString()
   @IsNotEmpty()
-  @IsIn(['ELECTROCO', 'AQUACO', 'TOPUPNET', 'NETCO'])
+  @MaxLength(30)
   providerCode!: string;
 
   @ApiProperty({
