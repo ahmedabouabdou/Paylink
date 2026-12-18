@@ -27,7 +27,6 @@ services:
       AQUACO_URL: http://mock-billers:4002
       TOPUPNET_URL: http://mock-billers:4003
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-paylink}:${RABBITMQ_PASSWORD:-change_me}@rabbitmq:5672
-      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Set ELECTROCO_API_SECRET in .env}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -44,6 +43,7 @@ services:
       - "4003:4003"
     environment:
       TOPUPNET_CALLBACK_URL: http://app:3000/callbacks/topupnet
+      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Set ELECTROCO_API_SECRET in .env}
 
   rabbitmq:
     image: rabbitmq:4-management
