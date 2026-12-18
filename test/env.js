@@ -2,8 +2,8 @@
 // The defaults are the throwaway services of docker-compose.test.yml. Their
 // ports differ from the development stack, which the suite must never touch.
 const admin = (process.env.TEST_DATABASE_URL ??=
-  'postgresql://paylink:change_me@localhost:55432/paylink');
-process.env.TEST_RABBITMQ_URL ??= 'amqp://paylink:change_me@localhost:55672';
+  'postgresql://paylink:change_me@localhost:25432/paylink');
+process.env.TEST_RABBITMQ_URL ??= 'amqp://paylink:change_me@localhost:25673';
 
 const url = new URL(admin);
 url.pathname = '/paylink_integration';

@@ -9,9 +9,9 @@ deployment comparison.
 
 | Member | Contribution, from the commit history | Role led |
 |---|---|---|
-| Youssef Ahmed | Database schema, the first pipeline and Docker setup. Adapters for the three billers and their mock servers, bill inquiry, TopUpNet callback and the re-query of Unknown payments. Fee strategies, fraud chain, and the tests of adapters and fraud rules. | **Biller integration, data model and test quality** |
-| Gina | Wallet with ledger and holds, payment processing with its status changes, and biller submission. First versions of notifications and reconciliation. Accounts, fee and limit settings, the ElectroCo v2 change, and the tests of these services. | **Payments, wallet and financial operations** |
-| Ahmed Abouabdou | Biller catalog, adapter factory and the submission job tables. Login and its JWT secret, with tests. OpenAPI documentation of the API. The RabbitMQ outbox that carries events between modules, and the integration of these parts into `main`. | **Platform architecture, security and messaging** |
+| Youssef Ahmed | Database schema, the first pipeline and Docker setup. Adapters for the three billers and their mock servers, bill inquiry, TopUpNet callback and the re-query of Unknown payments. Fee strategies, fraud chain, and the tests of adapters and fraud rules. | **Requirements and product lead** |
+| Gina | Wallet with ledger and holds, payment processing with its status changes, and biller submission. First versions of notifications and reconciliation. Accounts, fee and limit settings, the ElectroCo v2 change, and the tests of these services. | **Architecture lead** |
+| Ahmed Abouabdou | Biller catalog, adapter factory and the submission job tables. Login and its JWT secret, with tests. OpenAPI documentation of the API. The RabbitMQ outbox that carries events between modules, and the integration of these parts into `main`. | **Quality and DevOps lead** |
 
 We completed Phase 2 as a team on these foundations. The three of us directed Claude Code together (section 7) for the State
 pattern, the separate worker, refunds, promotions, agent cash, the integration and load tests, the deployment script and the
@@ -20,7 +20,8 @@ documentation. The session ran on Ahmed's computer, so those commits are under A
 ## 2. Result
 
 PayLink lets customers and agents pay bills from a wallet. It runs with three billers that speak different protocols, and
-keeps its promises when they are slow, wrong or silent.
+keeps its promises when they are slow, wrong or silent. A simple web page serves customers, agents, support and
+administrators (`public`).
 
 | Target in the brief | Result on 18 December |
 |---|---|
@@ -123,7 +124,9 @@ push --> lint, build, all tests, coverage
 ```
 
 We tested the deployment with a version that was broken on purpose. It was refused, and the previous version came back.
-The deploy job needs a self-hosted runner and is off until the team switches it on: [deployment.md](deployment.md).
+On 18 December a merge to `main` in [a fork](https://github.com/ahmedabouabdou/Paylink/actions/runs/50374257746) ran all three jobs and
+deployed to our laptop in five minutes. We used a fork because only the owner of a repository can add a runner. In the team
+repository the job stays off until the owner adds one: [deployment.md](deployment.md).
 
 Local deployment costs nothing, one virtual machine about $61 a month, and managed containers about $230. We recommend local
 for the course, a virtual machine for a pilot, and managed containers for real money:
@@ -139,16 +142,16 @@ Most of the last day of Phase 2 was written by Claude Code, and every one of tho
 | [Prompt log](prompt-log.md) | Entries | Accepted | Fixed | Rejected in part |
 |---|---|---|---|---|
 | Phase 1 | 6 | 4 | 2 | 0 |
-| Phase 2 | 10 | 3 | 6 | 1 |
+| Phase 2 | 13 | 3 | 8 | 2 |
 
-> TEAM: these numbers change when you add your own Phase 2 entries.
+We also used AI between 11 and 18 December without saving the prompts. Those are not counted.
 
 ### Where it helped
 - Reading all the code against the brief found 9 defects in features that looked finished.
 - It wrote tests for situations that are boring to build by hand, such as a broker outage or a late callback.
 
 ### Where it failed
-- In 7 of 10 entries the first answer was wrong or too much.
+- In 10 of 13 entries the first answer was wrong, incomplete or too much.
 - Its code passed all its own tests and still did not start in Docker, and missed the performance target by far.
 - It wrote a wrong expected balance in a test. A wrong test is worse than no test.
 - Its test settings once reached a running system on the same laptop.
@@ -163,7 +166,9 @@ Most of the last day of Phase 2 was written by Claude Code, and every one of tho
 - The database and the laptop are single points of failure, and there is no backup.
 - The load test used one laptop for everything. It does not predict a server.
 - A balance is the sum of all ledger entries, which gets slower as a wallet grows.
+- An administrator can change the payment limits of 5 and 10,000 EGP, but the request check and the bill inquiry repeat them as
+  fixed numbers. A higher maximum therefore has no effect. With the limits of the brief, nothing is wrong.
 - Card payments, SMS and push are simulated.
 - Failed events are kept for an operator, but there is no screen or alert for them.
 - An existing database from the old `main` was upgraded with its data in a test. Rolling back code does not roll back data.
-- The local deploy job was tested through its script. It has not yet run from GitHub on a team laptop.
+- The local deploy job has run from a fork, not yet from the team repository, which still needs its own runner.

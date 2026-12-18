@@ -1,8 +1,9 @@
-# Throwaway services for the integration tests, on their own ports.
+# Throwaway services for the integration tests, on their own ports. The ports are
+# below 32768, because Linux gives higher ones to ordinary connections.
 services:
   db:
     image: postgres:16-alpine
-    ports: ["127.0.0.1:55432:5432"]
+    ports: ["127.0.0.1:25432:5432"]
     environment:
       POSTGRES_USER: paylink
       POSTGRES_PASSWORD: change_me
@@ -14,11 +15,13 @@ services:
       retries: 20
   rabbitmq:
     image: rabbitmq:4-management
-    ports: ["127.0.0.1:55672:5672"]
+    ports: ["127.0.0.1:25673:5672"]
     environment:
       RABBITMQ_DEFAULT_USER: paylink
       RABBITMQ_DEFAULT_PASS: change_me
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # Not rabbitmq-diagnostics: during start-up it can create the cookie file
+      # as another user, and then RabbitMQ stops with "eacces".
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/5672"]
       interval: 3s
       retries: 20
