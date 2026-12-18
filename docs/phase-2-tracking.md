@@ -14,8 +14,8 @@ All work is merged into `main`.
 | D6 Pipeline | Done on GitHub | `ci.yml` |
 | D6 Deploy on `main` | **Team** | Works from a fork. The team repository still needs its runner: [deployment.md](deployment.md) |
 | D7 Deployment comparison | Done | [deployment-comparison.md](deployment-comparison.md) |
-| D8 Final report | **Team** | [final-report.md](final-report.md). Upload the PDF. |
-| D9 Demo video | **Team** | Record the web page and the pipeline |
+| D8 Final report | Done | [final-report.pdf](final-report.pdf) |
+| D9 Demo video | Done | [demo-video.mp4](demo-video.mp4) |
 | D10 README, prompt log | Done | [prompt-log.md](prompt-log.md) |
 
 FR-1 to FR-28 and the six non-functional requirements are implemented and verified, by the method in the last column of the
