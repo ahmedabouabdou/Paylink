@@ -15,6 +15,7 @@ describe("PaymentStatusService", () => {
     captureHeldFunds: jest.Mock;
     releaseHeldFunds: jest.Mock;
     creditAgentCommission: jest.Mock;
+    creditFeeIncome: jest.Mock;
   };
 
   const payment = {
@@ -54,6 +55,7 @@ describe("PaymentStatusService", () => {
       captureHeldFunds: jest.fn().mockResolvedValue(undefined),
       releaseHeldFunds: jest.fn().mockResolvedValue(undefined),
       creditAgentCommission: jest.fn().mockResolvedValue(undefined),
+      creditFeeIncome: jest.fn().mockResolvedValue(undefined),
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -152,6 +154,22 @@ describe("PaymentStatusService", () => {
       payment.id,
       "1.00",
     );
+  });
+
+  it("credits the service fee to PayLink when the payment completes", async () => {
+    await service.completePayment(payment.id);
+
+    expect(walletService.creditFeeIncome).toHaveBeenCalledWith(
+      expect.anything(),
+      payment.id,
+      payment.fee_amount,
+    );
+  });
+
+  it("earns no fee from a payment that fails", async () => {
+    await service.failPayment(payment.id, "Biller rejected payment");
+
+    expect(walletService.creditFeeIncome).not.toHaveBeenCalled();
   });
 
   it("does not credit commission for a customer payment", async () => {
