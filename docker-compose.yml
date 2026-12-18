@@ -1,8 +1,8 @@
 services:
   db:
     image: postgres:16-alpine
-    ports: 
-    - "5432:5432"
+    ports:
+      - "5432:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-paylink}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
@@ -26,8 +26,11 @@ services:
       ELECTROCO_URL: http://mock-billers:4001
       AQUACO_URL: http://mock-billers:4002
       TOPUPNET_URL: http://mock-billers:4003
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-paylink}:${RABBITMQ_PASSWORD:-change_me}@rabbitmq:5672
       ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Set ELECTROCO_API_SECRET in .env}
     depends_on:
+      rabbitmq:
+        condition: service_healthy
       db:
         condition: service_healthy
       mock-billers:
@@ -41,7 +44,20 @@ services:
       - "4003:4003"
     environment:
       TOPUPNET_CALLBACK_URL: http://app:3000/callbacks/topupnet
-      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:?Set ELECTROCO_API_SECRET in .env}
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-paylink}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change_me}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   db-data:
