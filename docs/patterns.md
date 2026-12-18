@@ -9,11 +9,9 @@
 | 5. Observer | `src/outbox`, `src/notifications`, `src/reconciliation` | Reactions that a payment must not know |
 
 **About the prompts.** Patterns 4 and 5 were made with Claude Code on 18 December, and their prompt is entry 7 of the
-[prompt log](prompt-log.md). Patterns 1 to 3 were written earlier, and their prompts are **not in our log**. Those notes say
-so, and contain only a later review of the code.
-
-> TEAM, before submission: whoever wrote patterns 1 to 3 adds the original prompt and a summary of the answer, if an AI was
-> used, or writes that none was used. Do not invent one.
+[prompt log](prompt-log.md). Patterns 1 to 3 were written earlier with AI, and we did not save those prompts. On 18 December we
+therefore asked Claude Code for a new review of the finished code. Its prompt is entry 19, and the answers below are from that
+review, not from the first version.
 
 ## 1. Adapter and Factory
 
@@ -29,7 +27,11 @@ else if (provider === 'AQUACO') { /* build XML, read <Code> */ }
 else { /* POST, then wait for a callback */ }
 ```
 
-**Prompt and answer.** Not recorded.
+**Prompt and answer, 18 December** (entry 19). "For each pattern, say whether it solves a real problem here, and name the one
+most valuable refactoring." Answer: the pattern is justified. The factory creates nothing, so it is really a registry, and its
+two methods repeat the same search.
+
+**Our verdict.** Accepted: one private `find()` now serves both methods. The behaviour is the same.
 
 **Critique of the code, 18 December.**
 - Risky: the list of providers was repeated in the DTO and in two database CHECK constraints. A new adapter would have
@@ -61,7 +63,10 @@ switch (rule.strategy) {
 }
 ```
 
-**Prompt and answer.** Not recorded.
+**Prompt and answer, 18 December** (entry 19). Same prompt. Answer: the pattern is justified, and no refactoring is worth it.
+Separate files or injected classes would add structure without behaviour.
+
+**Our verdict.** Accepted: nothing changed.
 
 **Critique of the code.**
 - Good: the calculation has no database access, so `fee-strategy.spec.ts` tests rounding and limits directly.
@@ -87,7 +92,11 @@ payment with its own reason.
 
 **Before** (`541d716`): all checks were inside `payment.service.ts`, between the database calls of the payment.
 
-**Prompt and answer.** Not recorded.
+**Prompt and answer, 18 December** (entry 19). Same prompt. Answer: justified. The code changes the customer's status in memory
+to `BLOCKED` when only the agent is blocked. It should return a separate value instead.
+
+**Our verdict.** Right, but not applied: no test covers a blocked agent yet, and the test must come first. The same review found
+that two places repeat the payment limits as fixed numbers. See section 8 of the [final report](final-report.md).
 
 **Critique of the code.**
 - Wrong: the velocity rule was in the chain twice, first and last, and the blocked account check came near the end. The team

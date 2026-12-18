@@ -22,7 +22,12 @@ jobs:
       - name: Build
         run: npm run build
       - name: Start PostgreSQL and RabbitMQ
-        run: npm run test:env:up
+        shell: bash # with pipefail, so that tee does not hide a failure
+        run: |
+          npm run test:env:up 2>&1 | tee start.log || {
+            echo "::error title=Test services::$(tail -n 4 start.log | tr '\n' ' ')"
+            exit 1
+          }
       # Unit and integration tests. Fails below 70% lines in a domain module.
       - name: All tests with coverage
         # The second reporter shows every failed test on the run page.
