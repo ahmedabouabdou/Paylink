@@ -412,8 +412,10 @@ these entries from what happened in the session.
 
 The three of us wrote the instruction together. The session ran on Abouabdou's computer, so its commits are under that account.
 
-> TEAM, before submission: read each verdict and change it if you disagree. Add your own Phase 2 prompts from 11 to 18
-> December. They are not in this file, and the AI cannot know them.
+**Missing prompts.** Between 11 and 18 December we also used AI for other parts of Phase 2, including patterns 1 to 3. We did
+not save those prompts, so they are not in this log and not in its numbers. We did not write new ones in their place.
+
+Entries 17 to 19 are later requests on the same day.
 
 7.Date: 18/12/2026
   Author: Abouabdou, Gina and Youssef (together)
@@ -511,10 +513,43 @@ The three of us wrote the instruction together. The session ran on Abouabdou's c
   Verdict: accepted. The tests also showed that hard case 7 could never have worked before: the status text was longer than its
   database column.
 
+17.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: User interface
+  Tool and model: Claude Code, Claude Opus 5.5
+  Prompt: can you do ui
+  Summary of answer: one web page without a framework, served by the API, for customers, agents, support and administrators.
+  Verdict: fixed. The first version removed spaces from passwords, and showed a refused payment in green. Both were corrected
+  after trying the page in a browser.
+
+18.Date: 18/12/2026
+  Author: Abouabdou
+  Stage: CI, debugging
+  Tool and model: Claude Code, Claude Opus 5.5
+  Prompt: a screenshot of the failed pipeline, and the log of the deploy job.
+  Summary of answer: first "a test is unreliable", then "the coverage report does not count the unit tests".
+  Verdict: fixed. The coverage mistake was real, but the pipeline still failed after that correction. Repeating the pipeline on
+  Linux showed the cause: an error of the RabbitMQ connection that nobody handled. The deploy step also failed, because Windows
+  blocks PowerShell script files. It now uses cmd.
+
+19.Date: 18/12/2026
+  Author: Abouabdou asked for the review. Claude Code wrote this prompt and ran it in a separate session.
+  Stage: Design patterns, review
+  Tool and model: Claude Code, Claude Opus 5.5
+  Prompt (shortened): Role: senior TypeScript reviewer with experience in payment systems. Context: three patterns written
+  earlier with an AI whose prompts were not saved: Adapter with Factory, Strategy, Chain of Responsibility. Task: for each, say
+  whether it solves a real problem here, and name the one most valuable refactoring with a short sketch, or say that none is
+  worth it. Constraints: change no file, keep the behaviour, add no layer without behaviour, support every claim with file and
+  line. Output: verdict, refactoring and its risk, then any real bug.
+  Summary of answer: all three are justified. Two small refactorings, none for Strategy, and one bug: the payment limits are
+  repeated as fixed numbers in two places.
+  Verdict: rejected in part. The adapter refactoring was accepted. The one for the fraud chain waits for a test. The bug was
+  confirmed by reading the code, and is listed in the report instead of being changed hours before the deadline.
+
 ## Numbers
 
 | | Entries | Accepted | Fixed | Rejected in part |
 |---|---|---|---|---|
 | Phase 1 (1 to 6) | 6 | 4 | 2 | 0 |
-| Phase 2 (7 to 16) | 10 | 3 | 6 | 1 |
-| Total | 16 | 7 | 8 | 1 |
+| Phase 2 (7 to 19) | 13 | 3 | 8 | 2 |
+| Total | 19 | 7 | 10 | 2 |

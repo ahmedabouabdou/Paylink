@@ -20,27 +20,26 @@ export class BillerAdapterFactory {
   ) {}
 
   supports(providerCode: string): boolean {
-    const normalizedCode = providerCode.trim().toUpperCase();
-
-    return this.adapters.some(
-      (item) => item.providerCode.toUpperCase() === normalizedCode,
-    );
+    return this.find(providerCode) !== undefined;
   }
 
   getAdapter(providerCode: string): BillerAdapter {
-    const normalizedCode = providerCode.trim().toUpperCase();
-
-    const adapter = this.adapters.find(
-      (item) =>
-        item.providerCode.toUpperCase() === normalizedCode,
-    );
+    const adapter = this.find(providerCode);
 
     if (!adapter) {
       throw new NotFoundException(
-        `No adapter registered for provider: ${normalizedCode}`,
+        `No adapter registered for provider: ${providerCode.trim().toUpperCase()}`,
       );
     }
 
     return adapter;
+  }
+
+  private find(providerCode: string): BillerAdapter | undefined {
+    const normalizedCode = providerCode.trim().toUpperCase();
+
+    return this.adapters.find(
+      (item) => item.providerCode.toUpperCase() === normalizedCode,
+    );
   }
 }
