@@ -80,6 +80,7 @@ export class TopUpNetCallbackService {
                     payment.id,
                     'TopUpNet reported that the top-up failed',
                     response,
+                    dto.reference,
                 );
             }
         } catch (error: unknown) {

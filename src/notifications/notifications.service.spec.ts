@@ -65,7 +65,50 @@ describe('NotificationsService', () => {
           '01000000000',
           'PAYMENT_SUCCESS',
           'Payment completed',
+          4,
         ],
+      );
+    });
+  });
+
+  describe('notifyPaymentEvent', () => {
+    const event = {
+      paymentId: 'payment-1',
+      reference: 'PL-1',
+      customerAccountId: 'account-1',
+      totalAmount: '52.50',
+      previousStatus: 'SentToBiller',
+    };
+
+    it('queues SMS and PUSH with the payment reference', async () => {
+      await service.notifyPaymentEvent('PAYMENT_COMPLETED', {
+        ...event,
+        status: 'Completed',
+        reason: 'Biller confirmed payment',
+      });
+
+      const [sql, parameters] = (dataSource.query as jest.Mock).mock.calls[0];
+
+      expect(sql).toContain('DO NOTHING');
+      expect(parameters).toEqual([
+        'account-1',
+        'payment-1',
+        ['SMS', 'PUSH'],
+        'PAYMENT_COMPLETED',
+        expect.stringContaining('PL-1 of 52.50 EGP has been completed'),
+        4,
+      ]);
+    });
+
+    it('explains why a payment failed', async () => {
+      await service.notifyPaymentEvent('PAYMENT_FAILED', {
+        ...event,
+        status: 'Refunded',
+        reason: 'Amount exceeds bill',
+      });
+
+      expect((dataSource.query as jest.Mock).mock.calls[0][1][4]).toContain(
+        'Reason: Amount exceeds bill',
       );
     });
   });
@@ -139,7 +182,7 @@ describe('NotificationsService', () => {
           'FAILED',
           1,
           'SMS provider unavailable',
-          1,
+          60,
         ],
       );
     });
@@ -179,7 +222,7 @@ describe('NotificationsService', () => {
           'UNDELIVERED',
           3,
           'SMS provider unavailable',
-          5,
+          300,
         ],
       );
     });

@@ -2,7 +2,16 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
 import { MockNotificationProvider } from './mock-notification.provider';
+import { EventPayloads } from '../outbox/events';
 import { NotificationChannel } from './notification-provider.interface';
+import { NotificationEvent, PAYMENT_CHANNELS, TEMPLATES } from './templates';
+
+/** Seconds before each retry. Its length is the number of retries. */
+function retryDelays(): number[] {
+  return (process.env.NOTIFICATION_RETRY_SECONDS ?? '60,300,300')
+    .split(',')
+    .map(Number);
+}
 
 interface NotificationRecord {
   id: string;
@@ -49,7 +58,7 @@ export class NotificationsService {
         attempts,
         max_attempts
       )
-      VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', 0, 3)
+      VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', 0, $7)
       RETURNING *;
       `,
       [
@@ -59,10 +68,66 @@ export class NotificationsService {
         input.recipient,
         input.templateKey,
         input.message,
+        retryDelays().length + 1,
       ],
     );
 
     return result[0] as NotificationRecord;
+  }
+
+  /** Stores one message per channel. A redelivered event adds nothing. */
+  async notifyPaymentEvent<K extends NotificationEvent>(
+    type: K,
+    event: EventPayloads[K],
+  ): Promise<void> {
+    await this.dataSource.query(
+      `
+      INSERT INTO notifications (
+        account_id, payment_id, channel, recipient,
+        template_key, message, max_attempts
+      )
+      SELECT
+        a.id, $2, channel,
+        CASE WHEN channel = 'SMS' THEN a.phone ELSE a.id::text END,
+        $4, $5, $6
+      FROM accounts a, UNNEST($3::text[]) AS channel
+      WHERE a.id = $1
+      ON CONFLICT (payment_id, channel, template_key)
+        WHERE payment_id IS NOT NULL
+      DO NOTHING
+      `,
+      [
+        event.customerAccountId,
+        event.paymentId,
+        PAYMENT_CHANNELS,
+        type,
+        TEMPLATES[type](event),
+        retryDelays().length + 1,
+      ],
+    );
+  }
+
+  async listForAccount(accountId: string) {
+    return this.dataSource.query(
+      `
+      SELECT
+        id,
+        payment_id AS "paymentId",
+        channel,
+        template_key AS "template",
+        message,
+        status,
+        attempts,
+        last_error AS "lastError",
+        created_at AS "createdAt",
+        sent_at AS "sentAt"
+      FROM notifications
+      WHERE account_id = $1
+      ORDER BY created_at DESC, channel
+      LIMIT 50
+      `,
+      [accountId],
+    );
   }
 
   async processDueNotifications(): Promise<number> {
@@ -113,7 +178,7 @@ export class NotificationsService {
               ? error.message
               : 'Unknown notification delivery error';
 
-          const retryDelayMinutes = newAttempts === 1 ? 1 : 5;
+          const retryDelaySeconds = retryDelays()[newAttempts - 1] ?? 0;
 
           await manager.query(
             `
@@ -123,7 +188,7 @@ export class NotificationsService {
                 last_error = $4,
                 next_retry_at = CASE
                   WHEN $2 = 'FAILED'
-                  THEN NOW() + ($5 * INTERVAL '1 minute')
+                  THEN NOW() + ($5 * INTERVAL '1 second')
                   ELSE NULL
                 END
             WHERE id = $1;
@@ -133,7 +198,7 @@ export class NotificationsService {
               isFinalAttempt ? 'UNDELIVERED' : 'FAILED',
               newAttempts,
               errorMessage,
-              retryDelayMinutes,
+              retryDelaySeconds,
             ],
           );
 

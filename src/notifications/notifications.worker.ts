@@ -23,7 +23,7 @@ export class NotificationsWorker
   onModuleInit(): void {
     this.interval = setInterval(() => {
       void this.processNotifications();
-    }, 10000);
+    }, Number(process.env.NOTIFICATION_POLL_MS ?? 2000));
 
     this.logger.log('Notifications worker started');
   }
@@ -45,8 +45,13 @@ export class NotificationsWorker
     this.isProcessing = true;
 
     try {
-      const processed =
-        await this.notificationsService.processDueNotifications();
+      let processed = 0;
+      let batch: number;
+
+      do {
+        batch = await this.notificationsService.processDueNotifications();
+        processed += batch;
+      } while (batch > 0);
 
       if (processed > 0) {
         this.logger.log(

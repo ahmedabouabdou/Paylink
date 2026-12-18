@@ -19,6 +19,8 @@ describe("PaymentStatusService", () => {
 
   const payment = {
     id: "payment-123",
+    reference: "PL-123",
+    customer_account_id: "customer-123",
     wallet_id: "wallet-123",
     total_amount: "100.00",
     fee_amount: "2.50",
@@ -28,23 +30,11 @@ describe("PaymentStatusService", () => {
 
   let currentPayment: typeof payment | undefined;
 
-  const customer = {
-    account_id: "customer-123",
-    phone: "01000000000",
-  };
-
   beforeEach(async () => {
     currentPayment = { ...payment };
 
     manager = {
       query: jest.fn().mockImplementation(async (sql: string) => {
-        if (
-          sql.includes("INNER JOIN accounts") &&
-          sql.includes("notifications") === false
-        ) {
-          return [customer];
-        }
-
         if (sql.includes("FROM payments") && sql.includes("FOR UPDATE")) {
           return currentPayment ? [currentPayment] : [];
         }
@@ -108,35 +98,6 @@ describe("PaymentStatusService", () => {
     expect(walletService.creditAgentCommission).not.toHaveBeenCalled();
   });
 
-  it("queues SMS and PUSH notifications after successful payment", async () => {
-    await service.completePayment(payment.id);
-
-    const notificationQueries = manager.query.mock.calls.filter(
-      ([sql]) =>
-        typeof sql === "string" && sql.includes("INSERT INTO notifications"),
-    );
-
-    expect(notificationQueries).toHaveLength(2);
-
-    expect(notificationQueries[0][1]).toEqual([
-      customer.account_id,
-      payment.id,
-      "SMS",
-      customer.phone,
-      "PAYMENT_COMPLETED",
-      expect.stringContaining("completed successfully"),
-    ]);
-
-    expect(notificationQueries[1][1]).toEqual([
-      customer.account_id,
-      payment.id,
-      "PUSH",
-      customer.account_id,
-      "PAYMENT_COMPLETED",
-      expect.stringContaining("completed successfully"),
-    ]);
-  });
-
   it("creates a PAYMENT_COMPLETED outbox event after successful payment", async () => {
     await service.completePayment(payment.id);
 
@@ -153,6 +114,9 @@ describe("PaymentStatusService", () => {
       payment.id,
       JSON.stringify({
         paymentId: payment.id,
+        reference: payment.reference,
+        customerAccountId: payment.customer_account_id,
+        totalAmount: payment.total_amount,
         previousStatus: "SentToBiller",
         status: "Completed",
         reason: "Biller confirmed payment",
@@ -215,7 +179,7 @@ describe("PaymentStatusService", () => {
     );
   });
 
-  it("queues SMS and PUSH notifications when a payment fails", async () => {
+  it("refunds and creates a PAYMENT_FAILED outbox event when a payment fails", async () => {
     const result = await service.failPayment(
       payment.id,
       "Biller rejected payment",
@@ -224,30 +188,18 @@ describe("PaymentStatusService", () => {
     expect(result.status).toBe("Refunded");
     expect(walletService.releaseHeldFunds).toHaveBeenCalledTimes(1);
 
-    const notificationQueries = manager.query.mock.calls.filter(
+    const outboxQueries = manager.query.mock.calls.filter(
       ([sql]) =>
-        typeof sql === "string" && sql.includes("INSERT INTO notifications"),
+        typeof sql === "string" && sql.includes("INSERT INTO outbox_events"),
     );
 
-    expect(notificationQueries).toHaveLength(2);
-
-    expect(notificationQueries[0][1]).toEqual([
-      customer.account_id,
-      payment.id,
-      "SMS",
-      customer.phone,
-      "PAYMENT_FAILED",
-      expect.stringContaining("Biller rejected payment"),
-    ]);
-
-    expect(notificationQueries[1][1]).toEqual([
-      customer.account_id,
-      payment.id,
-      "PUSH",
-      customer.account_id,
-      "PAYMENT_FAILED",
-      expect.stringContaining("Biller rejected payment"),
-    ]);
+    expect(outboxQueries).toHaveLength(1);
+    expect(outboxQueries[0][1][0]).toBe("PAYMENT_FAILED");
+    expect(JSON.parse(outboxQueries[0][1][3])).toMatchObject({
+      reference: payment.reference,
+      status: "Refunded",
+      reason: "Biller rejected payment",
+    });
   });
 
   it("does not create duplicate charges for repeated completion", async () => {
