@@ -26,7 +26,10 @@ services:
       ELECTROCO_URL: http://mock-billers:4001
       AQUACO_URL: http://mock-billers:4002
       TOPUPNET_URL: http://mock-billers:4003
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-paylink}:${RABBITMQ_PASSWORD:-change_me}@rabbitmq:5672
     depends_on:
+      rabbitmq:
+        condition: service_healthy
       db:
         condition: service_healthy
       mock-billers:
@@ -40,6 +43,18 @@ services:
       - "4003:4003"
     environment:
       TOPUPNET_CALLBACK_URL: http://app:3000/callbacks/topupnet
-
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-paylink}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change_me}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 volumes:
   db-data:
