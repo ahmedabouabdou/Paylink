@@ -11,9 +11,23 @@ const DOMAIN = [
 ];
 const minimum = { lines: 70 };
 
+// The unit tests of package.json, started from this folder. Jest reads the paths
+// of collectCoverageFrom from the root of each project, and with "src" as the
+// root none of them matched, so the unit tests did not count.
+const { testRegex, transform, moduleFileExtensions, testEnvironment } =
+  require('./package.json').jest;
+const unit = {
+  rootDir: __dirname,
+  roots: ['<rootDir>/src'],
+  testRegex,
+  transform,
+  moduleFileExtensions,
+  testEnvironment,
+};
+
 /** Unit and integration tests together, with one merged coverage report. */
 module.exports = {
-  projects: ['<rootDir>/package.json', '<rootDir>/jest.integration.config.js'],
+  projects: [unit, '<rootDir>/jest.integration.config.js'],
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.spec.ts',

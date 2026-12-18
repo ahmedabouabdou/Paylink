@@ -25,7 +25,8 @@ jobs:
         run: npm run test:env:up
       # Unit and integration tests. Fails below 70% lines in a domain module.
       - name: All tests with coverage
-        run: npm run test:cov
+        # The second reporter shows every failed test on the run page.
+        run: npm run test:cov -- --reporters=default --reporters=github-actions
       - name: Show coverage in the run summary
         if: always()
         run: |
@@ -85,4 +86,6 @@ jobs:
       - uses: actions/checkout@v4
       # Returns to the previous version when the health check fails.
       - name: Deploy and check health
+        # Windows blocks PowerShell script files by default, and the runner uses them.
+        shell: cmd
         run: node scripts/deploy.mjs ${{ github.sha }}

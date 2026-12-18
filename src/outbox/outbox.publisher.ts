@@ -1,14 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import {
-  ClientProxy,
-  ClientProxyFactory,
-  Transport,
-} from '@nestjs/microservices';
 import { Interval } from '@nestjs/schedule';
 import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource } from 'typeorm';
 
 import { rabbitOptions } from './events';
+import { RabbitPublisher } from './rabbit';
 
 interface OutboxEvent {
   id: string;
@@ -24,10 +20,7 @@ const MAX_ATTEMPTS = 10;
 export class OutboxPublisher implements OnModuleDestroy {
   private readonly logger = new Logger(OutboxPublisher.name);
   // Connects on first use, so a broker outage never stops the API.
-  private readonly client: ClientProxy = ClientProxyFactory.create({
-    transport: Transport.RMQ,
-    options: rabbitOptions(),
-  });
+  private readonly client = new RabbitPublisher(rabbitOptions());
   private isProcessing = false;
 
   constructor(private readonly dataSource: DataSource) {}

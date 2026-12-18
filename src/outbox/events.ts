@@ -1,6 +1,12 @@
 import { Logger } from '@nestjs/common';
-import { RmqContext, RmqOptions, Transport } from '@nestjs/microservices';
+import {
+  CustomStrategy,
+  RmqContext,
+  RmqOptions,
+} from '@nestjs/microservices';
 import { DataSource, EntityManager } from 'typeorm';
+
+import { RabbitConsumer } from './rabbit';
 
 /** Every message carries the outbox row id, for tracing and replay. */
 export type DomainEvent<T> = T & { eventId: string };
@@ -42,10 +48,13 @@ export function rabbitOptions(): RmqOptions['options'] & object {
   };
 }
 
-export function rabbitConsumer(): RmqOptions {
+export function rabbitConsumer(): CustomStrategy {
   return {
-    transport: Transport.RMQ,
-    options: { ...rabbitOptions(), noAck: false, prefetchCount: 10 },
+    strategy: new RabbitConsumer({
+      ...rabbitOptions(),
+      noAck: false,
+      prefetchCount: 10,
+    }),
   };
 }
 
