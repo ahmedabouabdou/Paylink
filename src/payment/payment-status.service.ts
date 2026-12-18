@@ -322,6 +322,12 @@ export class PaymentStatusService {
           payment.total_amount,
         );
 
+        await this.walletService.creditFeeIncome(
+          manager,
+          payment.id,
+          payment.fee_amount,
+        );
+
         if (payment.agent_account_id) {
           const commission = calculateAgentCommission(payment.fee_amount);
 

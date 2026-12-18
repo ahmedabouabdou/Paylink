@@ -674,6 +674,47 @@ for (const entry of releaseEntries) {
 
   }
 
+  // Credit PayLink's own wallet with the service fee of a completed payment.
+  async creditFeeIncome(
+    manager: EntityManager,
+    paymentId: string,
+    feeAmount: string,
+  ): Promise<void> {
+    // The fee is zero during a promotion, and the ledger has no zero entries.
+    if (moneyToCents(feeAmount) === 0n) {
+      return;
+    }
+
+    // Insert only: locking the shared wallet would serialize all payments.
+    const entries: LedgerAuditEntry[] = await manager.query(
+      `
+      INSERT INTO ledger_entries (
+        wallet_id, payment_id, entry_type, bucket, amount, reason
+      )
+      SELECT w.id, $1, 'FEE_INCOME', 'AVAILABLE', $2,
+             'Service fee of completed payment'
+      FROM wallets w
+      INNER JOIN accounts a ON a.id = w.account_id
+      WHERE a.role = 'PLATFORM'
+      RETURNING
+        id, wallet_id, payment_id, entry_type, bucket,
+        amount::text AS amount, reason
+      `,
+      [paymentId, feeAmount],
+    );
+
+    if (entries.length !== 1) {
+      throw new ConflictException('The PayLink platform wallet is missing');
+    }
+
+    await this.recordLedgerAudit(
+      manager,
+      null,
+      'FEE_INCOME_CREDITED',
+      entries[0],
+    );
+  }
+
   // Credit 40% commission after an agent-assisted payment completes.
   async creditAgentCommission(
     manager: EntityManager,
