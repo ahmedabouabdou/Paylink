@@ -430,6 +430,187 @@ for (const entry of topUpEntries) {
     }
   }
 
+  // Agent cash: the customer hands cash to the agent, whose float pays for it.
+  async cashTopUp(
+    agentAccountId: string,
+    customerAccountId: string,
+    amount: string,
+    idempotencyKey: string,
+  ) {
+    const amountCents = moneyToCents(amount);
+    const normalizedAmount = centsToMoney(amountCents);
+
+    return this.idempotent(
+      agentAccountId,
+      idempotencyKey,
+      `AGENT_CASH:${customerAccountId}:${normalizedAmount}`,
+      async (manager) => {
+        // Accounts first, then wallets, both in id order: no deadlocks.
+        const accounts: { id: string; role: string; status: string }[] =
+          await manager.query(
+            `
+            SELECT id, role, status FROM accounts
+            WHERE id = ANY($1::uuid[])
+            ORDER BY id
+            FOR SHARE
+            `,
+            [[agentAccountId, customerAccountId]],
+          );
+        const agent = accounts.find(({ id }) => id === agentAccountId);
+        const customer = accounts.find(({ id }) => id === customerAccountId);
+
+        if (customer?.role !== 'CUSTOMER') {
+          throw new NotFoundException('Customer was not found');
+        }
+
+        if (
+          agent?.role !== 'AGENT' ||
+          agent.status !== 'ACTIVE' ||
+          customer.status !== 'ACTIVE'
+        ) {
+          throw new ForbiddenException(
+            'Cash top-ups need an active agent and an active customer',
+          );
+        }
+
+        const wallets: { id: string; account_id: string }[] =
+          await manager.query(
+            `
+            SELECT id, account_id FROM wallets
+            WHERE account_id = ANY($1::uuid[])
+            ORDER BY id
+            FOR UPDATE
+            `,
+            [[agentAccountId, customerAccountId]],
+          );
+        const walletOf = (accountId: string) =>
+          wallets.find((wallet) => wallet.account_id === accountId)!.id;
+
+        const balances = await manager.query(
+          `
+          SELECT COALESCE(SUM(amount), 0)::text AS balance
+          FROM ledger_entries
+          WHERE wallet_id = $1 AND bucket = 'AVAILABLE'
+          `,
+          [walletOf(agentAccountId)],
+        );
+
+        if (moneyToCents(balances[0].balance) < amountCents) {
+          throw new ConflictException(
+            'The agent wallet balance is too low for this cash top-up',
+          );
+        }
+
+        const entry = { paymentId: null, type: 'TOPUP' };
+        await this.appendEntries(manager, agentAccountId, 'AGENT_CASH_TOPUP', [
+          {
+            ...entry,
+            walletId: walletOf(agentAccountId),
+            amount: `-${normalizedAmount}`,
+            reason: 'Cash received from a customer',
+          },
+          {
+            ...entry,
+            walletId: walletOf(customerAccountId),
+            amount: normalizedAmount,
+            reason: 'Cash top-up at an agent',
+          },
+        ]);
+
+        return {
+          message: 'Cash top-up completed',
+          customerAccountId,
+          amount: normalizedAmount,
+        };
+      },
+    );
+  }
+
+  // Return a completed payment to the customer, paid by PayLink's wallet.
+  async refundCompletedPayment(
+    manager: EntityManager,
+    actorAccountId: string,
+    walletId: string,
+    paymentId: string,
+    amount: string,
+    reason: string,
+  ): Promise<void> {
+    const entry = { paymentId, type: 'REFUND', reason };
+
+    await this.appendEntries(manager, actorAccountId, 'PAYMENT_REFUNDED', [
+      {
+        ...entry,
+        walletId: await this.platformWalletId(manager),
+        amount: `-${amount}`,
+      },
+      { ...entry, walletId, amount },
+    ]);
+  }
+
+  /**
+   * Runs the work once per account and key, and replays the stored response
+   * afterwards. The key is reserved in the same transaction as the work.
+   */
+  private async idempotent<T extends object>(
+    accountId: string,
+    key: string,
+    fingerprint: string,
+    work: (manager: EntityManager) => Promise<T>,
+  ): Promise<T | Record<string, unknown>> {
+    const requestHash = createHash('sha256').update(fingerprint).digest('hex');
+
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        await manager.query(
+          `
+          INSERT INTO idempotency_records (
+            account_id, idempotency_key, request_hash
+          )
+          VALUES ($1, $2, $3)
+          `,
+          [accountId, key, requestHash],
+        );
+
+        const response = await work(manager);
+
+        await manager.query(
+          `
+          UPDATE idempotency_records SET response_body = $3
+          WHERE account_id = $1 AND idempotency_key = $2
+          `,
+          [accountId, key, JSON.stringify(response)],
+        );
+
+        return response;
+      });
+    } catch (error: unknown) {
+      if ((error as { code?: string }).code !== '23505') {
+        throw error;
+      }
+
+      const existing: ExistingTopUpRow[] = await this.dataSource.query(
+        `
+        SELECT request_hash, response_body
+        FROM idempotency_records
+        WHERE account_id = $1 AND idempotency_key = $2
+        `,
+        [accountId, key],
+      );
+
+      if (existing[0]?.request_hash !== requestHash) {
+        throw new ConflictException(
+          'This Idempotency-Key was already used for a different request',
+        );
+      }
+
+      if (!existing[0].response_body) {
+        throw new ConflictException('This request is still being processed');
+      }
+
+      return existing[0].response_body;
+    }
+  }
+
   // Move money from AVAILABLE to HELD for a payment.
   async holdFunds(
     manager: EntityManager,
@@ -751,7 +932,7 @@ for (const entry of releaseEntries) {
     }
   }
 
-  // Credit 40% commission after an agent-assisted payment completes.
+  // Credit the commission after an agent-assisted payment completes.
   async creditAgentCommission(
     manager: EntityManager,
     agentAccountId: string,
@@ -862,6 +1043,17 @@ for (const entry of releaseEntries) {
         },
       );
     }
+
+    // PayLink pays the commission out of its fee income.
+    await this.appendEntries(manager, null, 'AGENT_COMMISSION_PAID', [
+      {
+        walletId: await this.platformWalletId(manager),
+        paymentId,
+        type: 'COMMISSION',
+        amount: `-${normalizedCommission}`,
+        reason: 'Agent commission for completed payment',
+      },
+    ]);
 
   }
 

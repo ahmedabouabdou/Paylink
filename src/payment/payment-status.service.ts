@@ -28,13 +28,13 @@ type LedgerAction = "NONE" | "CAPTURE" | "RELEASE";
 
 type BillerResponse = Record<string, unknown>;
 
-function calculateAgentCommission(feeAmount: string): string {
-  const feeCents = moneyToCents(feeAmount);
+const DEFAULT_COMMISSION_PERCENT = "40";
 
-  // 40% commission, rounded to the nearest piastre.
-  const commissionCents = (feeCents * 40n + 50n) / 100n;
-
-  return centsToMoney(commissionCents);
+// Rounded to the nearest piastre.
+function calculateAgentCommission(feeAmount: string, percent: string): string {
+  return centsToMoney(
+    (moneyToCents(feeAmount) * BigInt(percent) + 50n) / 100n,
+  );
 }
 
 const EVENT_RESULT: Record<PaymentEvent, string> = {
@@ -329,7 +329,14 @@ export class PaymentStatusService {
         );
 
         if (payment.agent_account_id) {
-          const commission = calculateAgentCommission(payment.fee_amount);
+          const settings: { setting_value: string }[] | undefined =
+            await manager.query(
+              `SELECT setting_value FROM config_settings WHERE setting_key = 'commission.rate_percent'`,
+            );
+          const commission = calculateAgentCommission(
+            payment.fee_amount,
+            settings?.[0]?.setting_value ?? DEFAULT_COMMISSION_PERCENT,
+          );
 
           await this.walletService.creditAgentCommission(
             manager,

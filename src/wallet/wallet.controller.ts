@@ -6,6 +6,8 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -140,6 +142,39 @@ export class WalletController {
       request.user.sub,
       dto.amount,
       idempotencyKey.trim(),
+    );
+  }
+
+  @Post('customers/:customerAccountId/cash-top-up')
+  @ApiOperation({ summary: 'Top up a customer who pays cash (Agent only)' })
+  @ApiHeader({ name: 'idempotency-key', required: true })
+  @ApiCreatedResponse({ description: 'Cash top-up completed' })
+  @ApiBadRequestResponse({ description: 'Invalid amount or missing key' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid JWT' })
+  @ApiForbiddenResponse({ description: 'Agent access required' })
+  cashTopUp(
+    @Req() request: AuthenticatedRequest,
+    @Param('customerAccountId', ParseUUIDPipe) customerAccountId: string,
+    @Body() dto: TopUpDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    const key = idempotencyKey?.trim();
+
+    if (!key || key.length > 150) {
+      throw new BadRequestException(
+        'A valid Idempotency-Key header is required (maximum 150 characters)',
+      );
+    }
+
+    if (request.user.role !== 'AGENT') {
+      throw new ForbiddenException('Only agents can accept cash');
+    }
+
+    return this.walletService.cashTopUp(
+      request.user.sub,
+      customerAccountId,
+      dto.amount,
+      key,
     );
   }
 }

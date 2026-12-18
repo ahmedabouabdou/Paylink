@@ -12,6 +12,8 @@ import { NotificationsModule } from "./notifications/notifications.module";
 import { ReconciliationModule } from "./reconciliation/reconciliation.module";
 import { AccountsModule } from "./accounts/accounts.module";
 import { ConfigurationModule } from "./configuration/configuration.module";
+import { RefundsModule } from "./refunds/refunds.module";
+import { StatisticsModule } from "./statistics/statistics.module";
 import { OutboxModule } from "./outbox/outbox.module";
 
 import { databaseOptions } from "./database/database.options";
@@ -32,6 +34,8 @@ import { databaseOptions } from "./database/database.options";
     ConfigurationModule,
     ScheduleModule.forRoot(),
     OutboxModule,
+    RefundsModule,
+    StatisticsModule,
   ],
 })
 export class AppModule {}

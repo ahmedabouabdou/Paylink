@@ -54,6 +54,15 @@ export class UpdatePaymentSettingsDto {
   @Matches(INTEGER_PATTERN)
   velocityBlockMinutes?: string;
 
+  @ApiPropertyOptional({
+    description: 'Share of the service fee paid to the agent, in percent',
+    example: '40',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(?:100|\d{1,2})$/)
+  commissionRatePercent?: string;
+
   @ApiProperty({
     example: 'Updated limits following management approval',
   })
