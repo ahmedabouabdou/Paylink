@@ -78,10 +78,10 @@ npm run test:env:down
 
 ## Documents
 
-- [Final report](docs/final-report.md)
+- Final report: [PDF](docs/final-report.pdf), [source](docs/final-report.md)
 - [Architecture decisions](docs/adr/) and [quality analysis](docs/architecture-quality.md)
 - [Design patterns](docs/patterns.md)
 - [TDD evidence, hard cases, coverage](docs/tdd-evidence.md)
 - [ElectroCo v2 change request](docs/change-request-electroco-v2.md)
 - [Pipeline, deployment and rollback](docs/deployment.md) and [deployment comparison](docs/deployment-comparison.md)
-- [Prompt log](docs/prompt-log.md), [requirements](docs/requirements.md), [tracking](docs/phase-2-tracking.md)
+- [Prompt log](docs/prompt-log.md), [requirements](docs/requirements.md) ([PDF](docs/requirements.pdf)), [tracking](docs/phase-2-tracking.md)
