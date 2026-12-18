@@ -2,6 +2,9 @@
 
 Year Work Project, Phase 2. December 2026. Repository: <https://github.com/usef131/Paylink>
 
+The appendices contain the pattern notes, architecture decisions, quality analysis, test evidence, change request and
+deployment comparison.
+
 ## 1. Team
 
 | Member | Contribution, from the commit history | Role led |
@@ -110,8 +113,9 @@ those tests fail. See [tdd-evidence.md](tdd-evidence.md).
 ## 6. Pipeline and deployment
 
 ```text
-push --> lint, build, all tests, coverage --> images, full stack, end-to-end test --> (main) deploy on the laptop
-                                                                                       health check, or rollback
+push --> lint, build, all tests, coverage
+     --> images, full stack, end-to-end test
+     --> on main: deploy on the laptop, health check, or rollback
 ```
 
 We tested the deployment with a version that was broken on purpose. It was refused, and the previous version came back.
@@ -135,17 +139,17 @@ Most of the last day of Phase 2 was written by Claude Code, and every one of tho
 
 > TEAM: these numbers change when you add your own Phase 2 entries.
 
-**Where it helped**
+### Where it helped
 - Reading all the code against the brief found 9 defects in features that looked finished.
 - It wrote tests for situations that are boring to build by hand, such as a broker outage or a late callback.
 
-**Where it failed**
+### Where it failed
 - In 7 of 10 entries the first answer was wrong or too much.
 - Its code passed all its own tests and still did not start in Docker, and missed the performance target by far.
 - It wrote a wrong expected balance in a test. A wrong test is worse than no test.
 - Its test settings once reached a running system on the same laptop.
 
-**What we do differently**
+### What we do differently
 - Run the real thing. Containers and a load test found what 245 tests did not.
 - Ask for the failing test first, and run it.
 - Reject layers that add no behaviour.
@@ -157,4 +161,5 @@ Most of the last day of Phase 2 was written by Claude Code, and every one of tho
 - A balance is the sum of all ledger entries, which gets slower as a wallet grows.
 - Card payments, SMS and push are simulated.
 - Failed events are kept for an operator, but there is no screen or alert for them.
+- An existing database from the old `main` was upgraded with its data in a test. Rolling back code does not roll back data.
 - The local deploy job was tested through its script. It has not yet run from GitHub on a team laptop.

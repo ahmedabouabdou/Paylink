@@ -51,6 +51,7 @@ services:
   # Same image, second process: Notifications and Reconciliation consumers.
   worker:
     image: paylink-app:${APP_VERSION:-local}
+    pull_policy: never
     command: ["node", "dist/worker.main"]
     restart: unless-stopped
     environment:
