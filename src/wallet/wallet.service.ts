@@ -686,33 +686,69 @@ for (const entry of releaseEntries) {
     }
 
     // Insert only: locking the shared wallet would serialize all payments.
-    const entries: LedgerAuditEntry[] = await manager.query(
+    await this.appendEntries(manager, null, 'FEE_INCOME_CREDITED', [
+      {
+        walletId: await this.platformWalletId(manager),
+        paymentId,
+        type: 'FEE_INCOME',
+        amount: feeAmount,
+        reason: 'Service fee of completed payment',
+      },
+    ]);
+  }
+
+  private async platformWalletId(manager: EntityManager): Promise<string> {
+    const wallets: { id: string }[] = await manager.query(
       `
-      INSERT INTO ledger_entries (
-        wallet_id, payment_id, entry_type, bucket, amount, reason
-      )
-      SELECT w.id, $1, 'FEE_INCOME', 'AVAILABLE', $2,
-             'Service fee of completed payment'
+      SELECT w.id
       FROM wallets w
       INNER JOIN accounts a ON a.id = w.account_id
       WHERE a.role = 'PLATFORM'
-      RETURNING
-        id, wallet_id, payment_id, entry_type, bucket,
-        amount::text AS amount, reason
       `,
-      [paymentId, feeAmount],
     );
 
-    if (entries.length !== 1) {
+    if (wallets.length !== 1) {
       throw new ConflictException('The PayLink platform wallet is missing');
     }
 
-    await this.recordLedgerAudit(
-      manager,
-      null,
-      'FEE_INCOME_CREDITED',
-      entries[0],
-    );
+    return wallets[0].id;
+  }
+
+  // Add entries to AVAILABLE balances, each with its audit record.
+  private async appendEntries(
+    manager: EntityManager,
+    actorAccountId: string | null,
+    action: string,
+    entries: {
+      walletId: string;
+      paymentId: string | null;
+      type: string;
+      amount: string;
+      reason: string;
+    }[],
+  ): Promise<void> {
+    for (const entry of entries) {
+      const rows: LedgerAuditEntry[] = await manager.query(
+        `
+        INSERT INTO ledger_entries (
+          wallet_id, payment_id, entry_type, bucket, amount, reason
+        )
+        VALUES ($1, $2, $3, 'AVAILABLE', $4, $5)
+        RETURNING
+          id, wallet_id, payment_id, entry_type, bucket,
+          amount::text AS amount, reason
+        `,
+        [
+          entry.walletId,
+          entry.paymentId,
+          entry.type,
+          entry.amount,
+          entry.reason,
+        ],
+      );
+
+      await this.recordLedgerAudit(manager, actorAccountId, action, rows[0]);
+    }
   }
 
   // Credit 40% commission after an agent-assisted payment completes.
