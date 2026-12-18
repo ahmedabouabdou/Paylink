@@ -1,13 +1,10 @@
 // Loaded before the application modules, which read process.env on import.
-// There is deliberately no default: the suite recreates a database, so it must
-// never reach a development stack by accident.
-for (const name of ['TEST_DATABASE_URL', 'TEST_RABBITMQ_URL']) {
-  if (!process.env[name]) {
-    throw new Error(`Set ${name}, or run: npm run test:env:up (see README)`);
-  }
-}
+// The defaults are the throwaway services of docker-compose.test.yml. Their
+// ports differ from the development stack, which the suite must never touch.
+const admin = (process.env.TEST_DATABASE_URL ??=
+  'postgresql://paylink:change_me@localhost:55432/paylink');
+process.env.TEST_RABBITMQ_URL ??= 'amqp://paylink:change_me@localhost:55672';
 
-const admin = process.env.TEST_DATABASE_URL;
 const url = new URL(admin);
 url.pathname = '/paylink_integration';
 

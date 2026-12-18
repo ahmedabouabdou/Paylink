@@ -1,0 +1,24 @@
+# Throwaway services for the integration tests, on their own ports.
+services:
+  db:
+    image: postgres:16-alpine
+    ports: ["127.0.0.1:55432:5432"]
+    environment:
+      POSTGRES_USER: paylink
+      POSTGRES_PASSWORD: change_me
+      POSTGRES_DB: paylink
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paylink"]
+      interval: 2s
+      retries: 20
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports: ["127.0.0.1:55672:5672"]
+    environment:
+      RABBITMQ_DEFAULT_USER: paylink
+      RABBITMQ_DEFAULT_PASS: change_me
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 3s
+      retries: 20
