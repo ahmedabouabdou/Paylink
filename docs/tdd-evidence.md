@@ -36,8 +36,8 @@ with a mock, and that hid a serious bug: a lost claim was never noticed, so a pa
 
 ## Coverage
 
-`npm run test:cov` runs 204 unit and 42 integration tests and fails below 70% lines in any domain module. Result on
-18 December: **88.7% lines** in total.
+`npm run test:cov` runs 204 unit and 44 integration tests and fails below 70% lines in any domain module. Result on
+18 December: **88.8% lines** in total.
 
 | Module | Lines | Module | Lines |
 |---|---|---|---|
@@ -49,5 +49,9 @@ with a mock, and that hid a serious bug: a lost claim was never noticed, so a pa
 
 Branch coverage is 65%, so many error branches are not tested.
 
-Our first combined report said 82.7%, because a wrong path left the unit tests out. Biller Integration then stood at 70.2%, so
-the pipeline sometimes failed with no failing test. We corrected the path and kept the limit.
+Our first combined report said 82.7%, because a wrong path left the unit tests out. Biller Integration then stood at 70.2%, just
+above the limit. We corrected the path and kept the limit.
+
+On GitHub the pipeline also failed now and then with every test green. We repeated it on Linux until it failed: RabbitMQ had
+closed while a channel was being set up, and nobody listened to that error. It could have stopped the real API too. The fix is
+in `src/outbox/rabbit.ts`, its test is `test/messaging.int-spec.ts`, and 18 of 18 repeated runs then passed.
