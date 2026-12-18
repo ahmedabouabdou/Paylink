@@ -1,0 +1,43 @@
+:root {
+  --ink: #1c2733;
+  --soft: #5b6875;
+  --line: #d9e0e7;
+  --back: #f4f6f8;
+  --card: #fff;
+  --main: #0b6e5f;
+  --good: #1a7f45;
+  --bad: #b3261e;
+  --wait: #8a5a00;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--back); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 1rem; padding: .75rem 1.25rem; background: var(--main); color: #fff; }
+header strong { font-size: 1.25rem; }
+#who { margin-left: auto; text-align: right; }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; max-width: 76rem; margin: 1rem auto; padding: 0 1rem; align-items: start; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.25rem; min-width: 0; }
+.wide { grid-column: 1 / -1; }
+h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
+.money { font-size: 2rem; font-weight: 650; }
+.soft { color: var(--soft); font-size: .9rem; overflow-wrap: anywhere; }
+form { display: grid; gap: .6rem; }
+label { display: grid; gap: .2rem; font-size: .9rem; color: var(--soft); }
+input, select { width: 100%; padding: .5rem .6rem; border: 1px solid #aab5c0; border-radius: 6px; font: inherit; color: var(--ink); background: #fff; }
+button { padding: .5rem .9rem; border: 1px solid var(--main); border-radius: 6px; background: var(--main); color: #fff; font: inherit; cursor: pointer; }
+button.quiet { background: #fff; color: var(--main); }
+button:disabled { opacity: .55; cursor: wait; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #f2b134; outline-offset: 1px; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+th, td { padding: .45rem .6rem .45rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--soft); font-weight: 600; white-space: nowrap; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem 1rem; margin: 0; }
+dt { color: var(--soft); }
+dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.status { font-weight: 650; white-space: nowrap; }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+.wait { color: var(--wait); }
+#notice { max-width: 74rem; margin: 1rem auto 0; padding: .6rem 1rem; border-radius: 8px; background: #e3f3ea; color: #10512c; }
+#notice.error { background: #fbe9e7; color: #8c1d18; }

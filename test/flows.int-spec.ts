@@ -35,6 +35,16 @@ describe('functional requirements', () => {
     await control(PORTS.topup, { callbackDelayMs: 300 });
   });
 
+  it('serves the web page, which may only load its own files', async () => {
+    const response = await fetch('http://localhost:4100/');
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-security-policy')).toContain(
+      "default-src 'self'",
+    );
+    expect(await response.text()).toContain('<title>PayLink</title>');
+  });
+
   const ledger = (paymentId: string) =>
     system.db.query(
       `SELECT a.role, l.entry_type AS type, SUM(l.amount)::text AS amount
