@@ -79,6 +79,7 @@ npm run test:env:down
 ## Documents
 
 - Final report: [PDF](docs/final-report.pdf), [source](docs/final-report.md)
+- [Demo video](docs/demo-video.mp4), 6 minutes
 - [Architecture decisions](docs/adr/) and [quality analysis](docs/architecture-quality.md)
 - [Design patterns](docs/patterns.md)
 - [TDD evidence, hard cases, coverage](docs/tdd-evidence.md)
