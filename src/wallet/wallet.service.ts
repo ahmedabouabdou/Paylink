@@ -30,6 +30,27 @@ type ExistingTopUpRow = {
   response_body: Record<string, unknown> | null;
 };
 
+type LedgerAuditEntry = {
+  id: string;
+  wallet_id: string;
+  payment_id: string | null;
+  entry_type: string;
+  bucket: string;
+  amount: string;
+  reason: string;
+};
+
+type WalletHistoryRow = {
+  id: string;
+  payment_id: string | null;
+  payment_reference: string | null;
+  entry_type: string;
+  bucket: string;
+  amount: string;
+  reason: string;
+  created_at: Date | string;
+};
+
 function moneyToCents(amount: string): bigint {
   if (!/^-?\d+(\.\d{1,2})?$/.test(amount)) {
     throw new BadRequestException('Invalid money amount');
@@ -106,6 +127,97 @@ export class WalletService {
       ),
     };
   }
+
+
+  // Return wallet transaction history from the ledger.
+  async getTransactionHistory(
+    accountId: string,
+    limit?: string,
+    offset?: string,
+  ) {
+    const parsedLimit = limit === undefined ? 50 : Number(limit);
+    const parsedOffset = offset === undefined ? 0 : Number(offset);
+
+    if (
+      (limit !== undefined && !/^\d+$/.test(limit)) ||
+      !Number.isSafeInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 100
+    ) {
+      throw new BadRequestException(
+        'Limit must be between 1 and 100',
+      );
+    }
+
+    if (
+      (offset !== undefined && !/^\d+$/.test(offset)) ||
+      !Number.isSafeInteger(parsedOffset) ||
+      parsedOffset < 0
+    ) {
+      throw new BadRequestException(
+        'Offset must be a non-negative integer',
+      );
+    }
+
+    const wallets: WalletRow[] = await this.dataSource.query(
+      `
+      SELECT id, currency
+      FROM wallets
+      WHERE account_id = $1
+      `,
+      [accountId],
+    );
+
+    if (wallets.length === 0) {
+      throw new NotFoundException('Wallet not found');
+    }
+
+    const wallet = wallets[0];
+
+    const transactions: WalletHistoryRow[] =
+      await this.dataSource.query(
+        `
+        SELECT
+          le.id,
+          le.payment_id,
+          p.reference AS payment_reference,
+          le.entry_type,
+          le.bucket,
+          le.amount::text AS amount,
+          le.reason,
+          le.created_at
+        FROM ledger_entries le
+        LEFT JOIN payments p
+          ON p.id = le.payment_id
+        WHERE le.wallet_id = $1
+        ORDER BY le.created_at DESC, le.id DESC
+        LIMIT $2 OFFSET $3
+        `,
+        [wallet.id, parsedLimit, parsedOffset],
+      );
+
+    return {
+      walletId: wallet.id,
+      currency: wallet.currency,
+      pagination: {
+        limit: parsedLimit,
+        offset: parsedOffset,
+      },
+      transactions: transactions.map((transaction) => ({
+        id: transaction.id,
+        paymentId: transaction.payment_id,
+        paymentReference: transaction.payment_reference,
+        type: transaction.entry_type,
+        bucket: transaction.bucket,
+        amount: transaction.amount,
+        reason: transaction.reason,
+        createdAt: transaction.created_at,
+      })),
+    };
+  }
+
+  
+
 
   // Simulated top-up. A real payment provider is not connected yet.
   async topUp(
@@ -200,29 +312,49 @@ export class WalletService {
 
         const wallet = wallets[0];
 
+        
+        const topUpEntries: LedgerAuditEntry[] =
         await manager.query(
-          `
-          INSERT INTO ledger_entries (
-            wallet_id,
-            entry_type,
-            bucket,
-            amount,
-            reason
-          )
-          VALUES (
-            $1,
-            'TOPUP',
-            'AVAILABLE',
-            $2,
-            $3
-          )
-          `,
-          [
-            wallet.id,
-            normalizedAmount,
-            'Development simulated wallet top-up',
-          ],
-        );
+         `
+        INSERT INTO ledger_entries (
+        wallet_id,
+        entry_type,
+        bucket,
+        amount,
+        reason
+        )
+        VALUES (
+        $1,
+        'TOPUP',
+        'AVAILABLE',
+        $2,
+        $3
+        )
+        RETURNING
+        id,
+        wallet_id,
+        payment_id,
+        entry_type,
+        bucket,
+        amount::text AS amount,
+        reason
+        `,
+    [
+      wallet.id,
+      normalizedAmount,
+      'Development simulated wallet top-up',
+    ],
+  );
+
+for (const entry of topUpEntries) {
+  await this.recordLedgerAudit(
+    manager,
+    accountId,
+    'WALLET_TOPUP',
+    entry,
+  );
+}
+
 
         const balanceRows = await manager.query(
           `
@@ -304,6 +436,7 @@ export class WalletService {
     walletId: string,
     paymentId: string,
     amount: string,
+    actorAccountId: string,
   ): Promise<boolean> {
     const wallets: WalletRow[] = await manager.query(
       `
@@ -367,28 +500,47 @@ export class WalletService {
 
     const normalizedAmount = centsToMoney(amountCents);
 
-    await manager.query(
-      `
-      INSERT INTO ledger_entries (
-        wallet_id,
-        payment_id,
-        entry_type,
-        bucket,
-        amount,
-        reason
-      )
-      VALUES
-        ($1, $2, 'HOLD', 'AVAILABLE', $3, $4),
-        ($1, $2, 'HOLD', 'HELD', $5, $4)
-      `,
-      [
-        walletId,
-        paymentId,
-        `-${normalizedAmount}`,
-        'Funds held for payment',
-        normalizedAmount,
-      ],
-    );
+    
+const holdEntries: LedgerAuditEntry[] =
+  await manager.query(
+    `
+    INSERT INTO ledger_entries (
+      wallet_id,
+      payment_id,
+      entry_type,
+      bucket,
+      amount,
+      reason
+    )
+    VALUES
+      ($1, $2, 'HOLD', 'AVAILABLE', $3, $4),
+      ($1, $2, 'HOLD', 'HELD', $5, $4)
+    RETURNING
+      id,
+      wallet_id,
+      payment_id,
+      entry_type,
+      bucket,
+      amount::text AS amount,
+      reason
+    `,
+    [
+      walletId,
+      paymentId,
+      `-${normalizedAmount}`,
+      'Funds held for payment',
+      normalizedAmount,
+    ],
+  );
+
+for (const entry of holdEntries) {
+  await this.recordLedgerAudit(
+    manager,
+    actorAccountId,
+    'WALLET_FUNDS_HELD',
+    entry,
+  );
+}
 
     return true;
   }
@@ -411,25 +563,45 @@ export class WalletService {
       moneyToCents(amount),
     );
 
-    await manager.query(
-      `
-      INSERT INTO ledger_entries (
-        wallet_id,
-        payment_id,
-        entry_type,
-        bucket,
-        amount,
-        reason
-      )
-      VALUES ($1, $2, 'CAPTURE', 'HELD', $3, $4)
-      `,
-      [
-        walletId,
-        paymentId,
-        `-${normalizedAmount}`,
-        'Payment confirmed by biller',
-      ],
-    );
+    
+const captureEntries: LedgerAuditEntry[] =
+  await manager.query(
+    `
+    INSERT INTO ledger_entries (
+      wallet_id,
+      payment_id,
+      entry_type,
+      bucket,
+      amount,
+      reason
+    )
+    VALUES ($1, $2, 'CAPTURE', 'HELD', $3, $4)
+    RETURNING
+      id,
+      wallet_id,
+      payment_id,
+      entry_type,
+      bucket,
+      amount::text AS amount,
+      reason
+    `,
+    [
+      walletId,
+      paymentId,
+      `-${normalizedAmount}`,
+      'Payment confirmed by biller',
+    ],
+  );
+
+for (const entry of captureEntries) {
+  await this.recordLedgerAudit(
+    manager,
+    null,
+    'WALLET_FUNDS_CAPTURED',
+    entry,
+  );
+}
+
   }
 
   // Release held funds after a failed payment.
@@ -457,28 +629,49 @@ export class WalletService {
       moneyToCents(amount),
     );
 
-    await manager.query(
-      `
-      INSERT INTO ledger_entries (
-        wallet_id,
-        payment_id,
-        entry_type,
-        bucket,
-        amount,
-        reason
-      )
-      VALUES
-        ($1, $2, 'RELEASE', 'HELD', $3, $4),
-        ($1, $2, 'RELEASE', 'AVAILABLE', $5, $4)
-      `,
-      [
-        walletId,
-        paymentId,
-        `-${normalizedAmount}`,
-        reason.trim(),
-        normalizedAmount,
-      ],
-    );
+    
+    const releaseEntries: LedgerAuditEntry[] =
+  await manager.query(
+    `
+    INSERT INTO ledger_entries (
+      wallet_id,
+      payment_id,
+      entry_type,
+      bucket,
+      amount,
+      reason
+    )
+    VALUES
+      ($1, $2, 'RELEASE', 'HELD', $3, $4),
+      ($1, $2, 'RELEASE', 'AVAILABLE', $5, $4)
+    RETURNING
+      id,
+      wallet_id,
+      payment_id,
+      entry_type,
+      bucket,
+      amount::text AS amount,
+      reason
+    `,
+    [
+      walletId,
+      paymentId,
+      `-${normalizedAmount}`,
+      reason.trim(),
+      normalizedAmount,
+    ],
+  );
+
+for (const entry of releaseEntries) {
+  await this.recordLedgerAudit(
+    manager,
+    null,
+    'WALLET_FUNDS_RELEASED',
+    entry,
+  );
+}
+
+
   }
 
   // Credit 40% commission after an agent-assisted payment completes.
@@ -549,28 +742,99 @@ export class WalletService {
       return;
     }
 
+    
+    const commissionEntries: LedgerAuditEntry[] =
+      await manager.query(
+        `
+        INSERT INTO ledger_entries (
+          wallet_id,
+          payment_id,
+          entry_type,
+          bucket,
+          amount,
+          reason
+        )
+        VALUES (
+          $1, $2, 'COMMISSION', 'AVAILABLE', $3, $4
+        )
+        RETURNING
+          id,
+          wallet_id,
+          payment_id,
+          entry_type,
+          bucket,
+          amount::text AS amount,
+          reason
+        `,
+        [
+          wallet.id,
+          paymentId,
+          normalizedCommission,
+          'Agent commission for completed payment',
+        ],
+      );
+
+    for (const entry of commissionEntries) {
+      await this.recordLedgerAudit(
+        manager,
+        null,
+        'AGENT_COMMISSION_CREDITED',
+        entry,
+        {
+          beneficiaryAccountId: agentAccountId,
+        },
+      );
+    }
+
+  }
+
+
+  private async recordLedgerAudit(
+    manager: EntityManager,
+    actorAccountId: string | null,
+    action: string,
+    entry: LedgerAuditEntry,
+    additionalMetadata: Record<string, unknown> = {},
+  ): Promise<void> {
+    const metadata = {
+      walletId: entry.wallet_id,
+      paymentId: entry.payment_id,
+      entryType: entry.entry_type,
+      bucket: entry.bucket,
+      amount: entry.amount,
+      actorType: actorAccountId ? 'ACCOUNT' : 'SYSTEM',
+      ...additionalMetadata,
+    };
+
     await manager.query(
       `
-      INSERT INTO ledger_entries (
-        wallet_id,
-        payment_id,
-        entry_type,
-        bucket,
-        amount,
-        reason
+      INSERT INTO audit_log (
+        actor_account_id,
+        action,
+        entity_type,
+        entity_id,
+        reason,
+        metadata
       )
       VALUES (
-        $1, $2, 'COMMISSION', 'AVAILABLE', $3, $4
+        $1,
+        $2,
+        'LEDGER_ENTRY',
+        $3,
+        $4,
+        $5::jsonb
       )
       `,
       [
-        wallet.id,
-        paymentId,
-        normalizedCommission,
-        'Agent commission for completed payment',
+        actorAccountId,
+        action,
+        entry.id,
+        entry.reason,
+        JSON.stringify(metadata),
       ],
     );
   }
+
 
   // Verify that the payment still owns exactly the expected held amount.
   private async assertHeldAmount(

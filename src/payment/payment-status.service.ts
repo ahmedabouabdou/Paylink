@@ -211,12 +211,20 @@ export class PaymentStatusService {
       if (payment.status !== "Failed") {
         await manager.query(
           `
-          UPDATE payments
-          SET status = 'Failed',
-              failure_reason = $2,
-              biller_response = COALESCE($3::jsonb, biller_response),
-              updated_at = NOW()
-          WHERE id = $1
+         UPDATE payments
+SET status = $2::varchar,
+    failure_reason = CASE
+      WHEN $2::varchar = 'Failed' THEN $3
+      ELSE failure_reason
+    END,
+    biller_reference = COALESCE($4::varchar, biller_reference),
+    biller_response = COALESCE($5::jsonb, biller_response),
+    completed_at = CASE
+      WHEN $2::varchar = 'Completed' THEN NOW()
+      ELSE completed_at
+    END,
+    updated_at = NOW()
+WHERE id = $1
           `,
           [
             payment.id,
@@ -421,19 +429,19 @@ export class PaymentStatusService {
       await manager.query(
         `
         UPDATE payments
-        SET status = $2,
-            failure_reason = CASE
-              WHEN $2 = 'Failed' THEN $3
-              ELSE failure_reason
-            END,
-            biller_reference = COALESCE($4, biller_reference),
-            biller_response = COALESCE($5::jsonb, biller_response),
-            completed_at = CASE
-              WHEN $2 = 'Completed' THEN NOW()
-              ELSE completed_at
-            END,
-            updated_at = NOW()
-        WHERE id = $1
+SET status = $2::varchar,
+    failure_reason = CASE
+      WHEN $2::varchar = 'Failed' THEN $3
+      ELSE failure_reason
+    END,
+    biller_reference = COALESCE($4::varchar, biller_reference),
+    biller_response = COALESCE($5::jsonb, biller_response),
+    completed_at = CASE
+      WHEN $2::varchar = 'Completed' THEN NOW()
+      ELSE completed_at
+    END,
+    updated_at = NOW()
+WHERE id = $1
         `,
         [
           payment.id,

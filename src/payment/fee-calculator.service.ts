@@ -1,43 +1,14 @@
-
+import { createFeeStrategy, FeeRuleRow } from './fees/fee-strategy';
+import { centsToMoney, moneyToCents } from './fees/money';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 
-type FeeRuleRow = {
-  strategy: 'FIXED' | 'PERCENTAGE' | 'TIERED';
-  fixed_amount: string | null;
-  rate: string | null;
-  min_fee: string | null;
-  tier_threshold: string | null;
-  low_fee: string | null;
-  high_fee: string | null;
-};
+
 
 type PromotionRow = {
   active_promotion: boolean;
 };
 
-function moneyToCents(amount: string): bigint {
-  const [whole, fraction = ''] = amount.split('.');
-  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
-}
-
-function centsToMoney(cents: bigint): string {
-  const whole = cents / 100n;
-  const fraction = (cents % 100n).toString().padStart(2, '0');
-
-  return `${whole}.${fraction}`;
-}
-
-// Database percentage values use four decimal places.
-// Example: 1.5000 represents 1.5%.
-function percentageToUnits(rate: string): bigint {
-  const [whole, fraction = ''] = rate.split('.');
-
-  return (
-    BigInt(whole) * 10000n +
-    BigInt(fraction.padEnd(4, '0'))
-  );
-}
 
 @Injectable()
 export class FeeCalculatorService {
@@ -96,80 +67,7 @@ export class FeeCalculatorService {
       );
     }
 
-    const rule = rules[0];
-    const amountCents = moneyToCents(billAmount);
-
-    let feeCents: bigint;
-
-    switch (rule.strategy) {
-      case 'FIXED': {
-        if (rule.fixed_amount === null) {
-          throw new ConflictException(
-            'Invalid fixed fee configuration',
-          );
-        }
-
-        feeCents = moneyToCents(rule.fixed_amount);
-        break;
-      }
-
-      case 'PERCENTAGE': {
-        if (rule.rate === null || rule.min_fee === null) {
-          throw new ConflictException(
-            'Invalid percentage fee configuration',
-          );
-        }
-
-        const rateUnits = percentageToUnits(rule.rate);
-
-        feeCents =
-          (amountCents * rateUnits + 500000n) / 1000000n;
-
-        const minimumFeeCents = moneyToCents(rule.min_fee);
-
-        if (feeCents < minimumFeeCents) {
-          feeCents = minimumFeeCents;
-        }
-
-        break;
-      }
-
-      case 'TIERED': {
-        if (
-          rule.tier_threshold === null ||
-          rule.low_fee === null ||
-          rule.high_fee === null
-        ) {
-          throw new ConflictException(
-            'Invalid tiered fee configuration',
-          );
-        }
-
-        const thresholdCents = moneyToCents(
-          rule.tier_threshold,
-        );
-
-        feeCents =
-          amountCents <= thresholdCents
-            ? moneyToCents(rule.low_fee)
-            : moneyToCents(rule.high_fee);
-
-        break;
-      }
-
-      default: {
-        throw new ConflictException(
-          'Unsupported fee strategy',
-        );
-      }
-    }
-
-    if (feeCents < 0n) {
-      throw new ConflictException(
-        'Calculated fee cannot be negative',
-      );
-    }
-
-    return centsToMoney(feeCents);
+    const strategy = createFeeStrategy(rules[0]);
+    return centsToMoney(strategy.calculate(moneyToCents(billAmount)));
   }
 }

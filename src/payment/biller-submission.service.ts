@@ -106,21 +106,46 @@ export class BillerSubmissionService {
       await this.paymentStatusService.markSentToBiller(
         request.paymentId,
       );
-    } catch (error: unknown) {
-      // No provider request has been sent yet.
-      // Return the job to QUEUED so it can safely be retried.
-      await this.dataSource.query(
-        `
-        UPDATE biller_submission_jobs
-        SET status = 'QUEUED',
-            attempt_count = GREATEST(attempt_count - 1, 0),
-            submitted_at = NULL,
-            updated_at = NOW()
-        WHERE payment_id = $1
-          AND status = 'SUBMITTING'
-        `,
-        [request.paymentId],
-      );
+        } catch (error: unknown) {
+      const paymentRows: PaymentStatusRow[] =
+        await this.dataSource.query(
+          `
+          SELECT status
+          FROM payments
+          WHERE id = $1
+          `,
+          [request.paymentId],
+        );
+
+      const currentStatus = paymentRows[0]?.status;
+
+      if (currentStatus === 'Unknown') {
+        // Unknown payments must be reconciled, never resubmitted.
+        await this.dataSource.query(
+          `
+          UPDATE biller_submission_jobs
+          SET status = 'UNKNOWN',
+              updated_at = NOW()
+          WHERE payment_id = $1
+            AND status = 'SUBMITTING'
+          `,
+          [request.paymentId],
+        );
+      } else if (currentStatus === 'FundsHeld') {
+        // Safe to retry because the biller has not been contacted.
+        await this.dataSource.query(
+          `
+          UPDATE biller_submission_jobs
+          SET status = 'QUEUED',
+              attempt_count = GREATEST(attempt_count - 1, 0),
+              submitted_at = NULL,
+              updated_at = NOW()
+          WHERE payment_id = $1
+            AND status = 'SUBMITTING'
+          `,
+          [request.paymentId],
+        );
+      }
 
       throw error;
     }
@@ -300,7 +325,7 @@ export class BillerSubmissionService {
     await this.dataSource.query(
       `
       UPDATE biller_submission_jobs
-      SET status = $2,
+      SET status = $2::varchar,
           provider_reference = COALESCE(
             $3,
             provider_reference
@@ -311,7 +336,7 @@ export class BillerSubmissionService {
             provider_response
           ),
           completed_at = CASE
-            WHEN $2 IN ('COMPLETED', 'FAILED')
+            WHEN $2::varchar IN ('COMPLETED', 'FAILED')
             THEN NOW()
             ELSE completed_at
           END,

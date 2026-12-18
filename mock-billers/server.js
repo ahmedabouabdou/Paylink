@@ -1,7 +1,18 @@
-import http from "node:http";
-
+// PayLink mock billers: three real HTTP servers, no dependencies.
+//  ElectroCo :4001  REST/JSON, fast, can delay 12s
+//  AquaCo    :4002  XML, 2-4s, error codes, rejects amount > bill
+//  TopUpNet  :4003  replies ACCEPTED, then calls back (can duplicate)
+// Switches: env vars at start, or at runtime via POST /__control (JSON body).
+import http from "http";
+import { createHmac, timingSafeEqual } from "node:crypto";
 const state = {
-  electro: { delayMs: Number(process.env.ELECTRO_DELAY_MS || 0), failNext: 0 },
+  electro: {
+  delayMs: Number(process.env.ELECTRO_DELAY_MS || 0),
+  failNext: 0,
+  billAmountPiasters: Number(
+    process.env.ELECTRO_BILL_AMOUNT_PIASTERS || 12550
+  ),
+},
   aqua: { failCode: process.env.AQUA_FAIL_CODE || "", billAmount: 80.0 },
   topup: {
     callbackUrl:
@@ -11,7 +22,7 @@ const state = {
     result: process.env.TOPUPNET_RESULT || "SUCCESS",
   },
 };
-const seen = { electro: new Map(), topup: new Map() };
+const seen = { electro: new Map(), aqua: new Map(), topup: new Map() };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const body = (req) =>
@@ -28,6 +39,7 @@ const xmlTag = (xml, tag) =>
   (xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`)) || [])[1];
 const xmlResp = (code, message, extra = "") =>
   `<?xml version="1.0"?><Response><Code>${code}</Code><Message>${message}</Message>${extra}</Response>`;
+const lastSegment = (url) => decodeURIComponent(url.split("/")[2] || "");
 
 function control(name, cfg) {
   return async (req, res) => {
@@ -36,40 +48,185 @@ function control(name, cfg) {
   };
 }
 
-// ---------- ElectroCo (JSON) ----------
+function verifyElectroSignature(req, pathname, rawBody) {
+  const secret = process.env.ELECTROCO_API_SECRET;
+  const timestamp = req.headers["x-electroco-timestamp"];
+  const signature = req.headers["x-electroco-signature"];
+
+  if (
+    !secret ||
+    secret.length < 32 ||
+    typeof timestamp !== "string" ||
+    typeof signature !== "string" ||
+    !/^\d+$/.test(timestamp) ||
+    !/^[a-f0-9]{64}$/i.test(signature)
+  ) {
+    return false;
+  }
+
+  const requestTime = Number(timestamp);
+  const currentTime = Math.floor(Date.now() / 1000);
+
+  if (
+    !Number.isSafeInteger(requestTime) ||
+    Math.abs(currentTime - requestTime) > 300
+  ) {
+    return false;
+  }
+
+  const canonicalRequest = [
+    req.method.toUpperCase(),
+    pathname,
+    timestamp,
+    rawBody,
+  ].join("\n");
+
+  const expected = createHmac("sha256", secret)
+    .update(canonicalRequest)
+    .digest();
+
+  const received = Buffer.from(signature, "hex");
+
+  return (
+    expected.length === received.length &&
+    timingSafeEqual(expected, received)
+  );
+}
+
+
+// ---------- ElectroCo API v2 (signed JSON / piasters) ----------
 http
   .createServer(async (req, res) => {
     const s = state.electro;
-    if (req.url === "/health") return send(res, 200, { ok: true });
-    if (req.url === "/__control" && req.method === "POST")
+    const pathname = new URL(
+      req.url || "/",
+      "http://localhost"
+    ).pathname;
+
+    if (pathname === "/health") {
+      return send(res, 200, { ok: true });
+    }
+
+    if (pathname === "/__control" && req.method === "POST") {
       return control("electroco", s)(req, res);
-    const data = JSON.parse((await body(req)) || "{}");
-    if (req.url === "/inquiry" && req.method === "POST") {
-      await sleep(50);
-      return send(res, 200, {
-        amountDue: "125.50",
-        reference: `ECO-${data.serviceId}`,
+    }
+
+    const rawBody = await body(req);
+
+    if (!verifyElectroSignature(req, pathname, rawBody)) {
+      return send(res, 401, {
+        errorCode: "INVALID_SIGNATURE",
+        errorMessage: "Invalid or expired ElectroCo request signature",
       });
     }
-    if (req.url === "/payments" && req.method === "POST") {
-      if (s.delayMs) await sleep(s.delayMs);
+
+    let data = {};
+
+    if (rawBody) {
+      try {
+        data = JSON.parse(rawBody);
+      } catch {
+        return send(res, 400, {
+          errorCode: "INVALID_JSON",
+          errorMessage: "Request body must be valid JSON",
+        });
+      }
+    }
+
+    // Bill inquiry
+    if (pathname === "/v2/inquiries" && req.method === "POST") {
+      if (
+        typeof data.serviceCode !== "string" ||
+        typeof data.customerIdentifiers !== "object" ||
+        data.customerIdentifiers === null
+      ) {
+        return send(res, 400, {
+          errorCode: "INVALID_INQUIRY",
+          errorMessage: "Service code and customer identifiers are required",
+        });
+      }
+
+      return send(res, 200, {
+        billAmountPiasters: s.billAmountPiasters,
+        billerInquiryReference: `ECO-V2-INQ-${data.serviceCode}`,
+      });
+    }
+
+    // Payment status re-query
+    if (
+      req.method === "GET" &&
+      pathname.startsWith("/v2/payments/")
+    ) {
+      const clientReference = decodeURIComponent(
+        pathname.slice("/v2/payments/".length)
+      );
+
+      const previous = seen.electro.get(clientReference);
+
+      return previous
+        ? send(res, 200, previous)
+        : send(res, 404, {
+            paymentStatus: "NOT_FOUND",
+            errorCode: "PAYMENT_NOT_FOUND",
+          });
+    }
+
+    // Submit payment
+    if (pathname === "/v2/payments" && req.method === "POST") {
+      if (
+        typeof data.clientReference !== "string" ||
+        !data.clientReference ||
+        !Number.isSafeInteger(data.amountPiasters) ||
+        data.amountPiasters <= 0
+      ) {
+        return send(res, 400, {
+          errorCode: "INVALID_PAYMENT",
+          errorMessage: "Invalid payment reference or piaster amount",
+        });
+      }
+
+      if (s.delayMs) {
+        await sleep(s.delayMs);
+      }
+
       if (s.failNext > 0) {
         s.failNext--;
-        return send(res, 500, { status: "ERROR", message: "internal error" });
+
+        return send(res, 500, {
+          paymentStatus: "UNKNOWN",
+          errorCode: "TEMPORARY_ERROR",
+          errorMessage: "ElectroCo temporary failure",
+        });
       }
-      const prev = seen.electro.get(data.paymentReference);
-      if (prev) return send(res, 200, { ...prev, duplicate: true });
-      const out = {
-        status: "SUCCESS",
-        reference: `ECO-${data.paymentReference}`,
-        amount: data.amount,
+
+      const previous = seen.electro.get(data.clientReference);
+
+      if (previous) {
+        return send(res, 200, {
+          ...previous,
+          duplicate: true,
+        });
+      }
+
+      const result = {
+        paymentStatus: "PAID",
+        billerTransactionReference:
+          `ECO-V2-${data.clientReference}`,
+        amountPiasters: data.amountPiasters,
       };
-      seen.electro.set(data.paymentReference, out);
-      return send(res, 200, out);
+
+      seen.electro.set(data.clientReference, result);
+
+      return send(res, 200, result);
     }
-    send(res, 404, { error: "not found" });
+
+    return send(res, 404, {
+      errorCode: "NOT_FOUND",
+      errorMessage: "ElectroCo v2 endpoint not found",
+    });
   })
   .listen(4001);
+  
 
 // ---------- AquaCo (XML) ----------
 http
@@ -95,6 +252,17 @@ http
         X,
       );
     }
+    if (req.url === "/status") {
+      const ref = xmlTag(xml, "PaymentReference");
+      return seen.aqua.has(ref)
+        ? send(
+            res,
+            200,
+            xmlResp("00", "Paid", `<Reference>AQUA-${ref}</Reference>`),
+            X,
+          )
+        : send(res, 200, xmlResp("03", "Payment not found"), X);
+    }
     if (req.url === "/payments") {
       const amount = Number(xmlTag(xml, "Amount"));
       const ref = xmlTag(xml, "PaymentReference");
@@ -102,6 +270,7 @@ http
         return send(res, 200, xmlResp("02", "Invalid amount"), X);
       if (amount > s.billAmount)
         return send(res, 200, xmlResp("01", "Amount exceeds bill"), X);
+      seen.aqua.set(ref, true);
       return send(
         res,
         200,
@@ -127,11 +296,19 @@ http
         reference: `TOPUP-${data.serviceId}`,
       });
     }
+    if (req.method === "GET" && req.url.startsWith("/topup/")) {
+      const ref = lastSegment(req.url);
+      const st = seen.topup.get(ref);
+      return st
+        ? send(res, 200, { status: st, reference: `TOPUP-${ref}` })
+        : send(res, 404, { status: "NOT_FOUND" });
+    }
     if (req.url === "/topup" && req.method === "POST") {
       const reference = `TOPUP-${data.paymentReference}`;
-      if (!seen.topup.has(reference)) {
-        seen.topup.set(reference, true);
+      if (!seen.topup.has(data.paymentReference)) {
+        seen.topup.set(data.paymentReference, "PENDING");
         setTimeout(async () => {
+          seen.topup.set(data.paymentReference, s.result);
           const payload = JSON.stringify({
             reference,
             paymentReference: data.paymentReference,

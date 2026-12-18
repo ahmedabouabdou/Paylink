@@ -7,6 +7,7 @@ import {
   Get,
   Headers,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -19,6 +20,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiQuery,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 
@@ -60,6 +62,49 @@ export class WalletController {
 
     return this.walletService.getBalance(request.user.sub);
   }
+
+  @Get('transactions')
+  @ApiOperation({
+    summary: 'Get wallet transaction history',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    example: 50,
+  })
+  @ApiQuery({
+    name: 'offset',
+    required: false,
+    type: Number,
+    example: 0,
+  })
+  @ApiOkResponse({
+    description: 'Wallet transaction history returned successfully',
+  })
+  @ApiBadRequestResponse({
+    description: 'Invalid pagination parameters',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Missing or invalid JWT',
+  })
+  @ApiForbiddenResponse({
+    description: 'Unsupported account role',
+  })
+  getTransactionHistory(
+    @Req() request: AuthenticatedRequest,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    this.validateWalletRole(request);
+
+    return this.walletService.getTransactionHistory(
+      request.user.sub,
+      limit,
+      offset,
+    );
+  }
+
 
   @Post('top-up')
   @ApiOperation({ summary: 'Top up the wallet' })
