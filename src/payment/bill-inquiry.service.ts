@@ -1,6 +1,8 @@
 import {
     Injectable,
+    Logger,
     BadRequestException,
+    BadGatewayException,
     ConflictException,
     NotFoundException,
 } from '@nestjs/common';
@@ -8,6 +10,10 @@ import {
 import { DataSource } from 'typeorm';
 
 import { BillInquiryDto } from './dto/bill-inquiry.dto';
+import {
+    InputFieldRow,
+    validateCustomerInput,
+} from './customer-input';
 import { FeeCalculatorService } from './fee-calculator.service';
 
 import { BillerAdapterFactory } from '../integration/services/biller-adapter.factory';
@@ -24,12 +30,6 @@ type BillerServiceRow = {
     max_amount: string;
     provider_code: string | null;
     integration_active: boolean | null;
-};
-
-type InputFieldRow = {
-    name: string;
-    pattern: string | null;
-    required: boolean;
 };
 
 function moneyToCents(amount: string): bigint {
@@ -56,6 +56,8 @@ function centsToMoney(cents: bigint): string {
 
 @Injectable()
 export class BillInquiryService {
+    private readonly logger = new Logger(BillInquiryService.name);
+
     constructor(
         private readonly dataSource: DataSource,
         private readonly adapterFactory: BillerAdapterFactory,
@@ -126,7 +128,7 @@ export class BillInquiryService {
                 [dto.serviceId],
             );
 
-        this.validateCustomerInput(
+        validateCustomerInput(
             dto.customerInput,
             inputFields,
         );
@@ -141,6 +143,13 @@ export class BillInquiryService {
             billerId: dto.billerId,
             serviceId: dto.serviceId,
             customerInput: dto.customerInput,
+        }).catch((error: unknown) => {
+            this.logger.warn(
+                `Inquiry at ${service.biller_code} failed: ${String(error)}`,
+            );
+            throw new BadGatewayException(
+                `${service.biller_name} is not available right now. Please try again later.`,
+            );
         });
 
         // 6. Validate the returned amount.
@@ -198,71 +207,5 @@ export class BillInquiryService {
             feeAmount,
             totalAmount,
         };
-    }
-
-    private validateCustomerInput(
-        customerInput: Record<string, string>,
-        fields: InputFieldRow[],
-    ): void {
-        if (
-            !customerInput ||
-            typeof customerInput !== 'object' ||
-            Array.isArray(customerInput)
-        ) {
-            throw new BadRequestException(
-                'Customer input must be an object',
-            );
-        }
-
-        for (const [key, value] of Object.entries(customerInput)) {
-            if (typeof value !== 'string') {
-                throw new BadRequestException(
-                    `Input field "${key}" must be a string`,
-                );
-            }
-        }
-
-        const allowedFields = new Set(
-            fields.map((field) => field.name),
-        );
-
-        for (const key of Object.keys(customerInput)) {
-            if (!allowedFields.has(key)) {
-                throw new BadRequestException(
-                    `Unexpected customer input field: ${key}`,
-                );
-            }
-        }
-
-        for (const field of fields) {
-            const value = customerInput[field.name];
-
-            if (
-                field.required &&
-                (!value || !value.trim())
-            ) {
-                throw new BadRequestException(
-                    `Field "${field.name}" is required`,
-                );
-            }
-
-            if (value && field.pattern) {
-                let pattern: RegExp;
-
-                try {
-                    pattern = new RegExp(field.pattern);
-                } catch {
-                    throw new ConflictException(
-                        `Invalid validation pattern configured for "${field.name}"`,
-                    );
-                }
-
-                if (!pattern.test(value)) {
-                    throw new BadRequestException(
-                        `Invalid value for field "${field.name}"`,
-                    );
-                }
-            }
-        }
     }
 }

@@ -63,6 +63,11 @@ export class VelocityRule implements FraudRule {
             `UPDATE accounts SET status = 'BLOCKED', blocked_until = $2 WHERE id = $1`,
             [customerAccountId, until],
         );
+        await manager.query(
+            `INSERT INTO audit_log (action, entity_type, entity_id, reason, metadata)
+       VALUES ('ACCOUNT_AUTO_BLOCKED', 'ACCOUNT', $1, 'Velocity rule exceeded', $2::jsonb)`,
+            [customerAccountId, JSON.stringify({ blockedUntil: until, actorType: 'SYSTEM' })],
+        );
         return {
             reason: `Too many payment attempts. Account temporarily blocked for ${minutes} minutes.`,
             details: { blockedUntil: until },
