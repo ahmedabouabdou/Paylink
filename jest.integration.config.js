@@ -23,7 +23,6 @@ module.exports = {
   globalSetup: '<rootDir>/test/global-setup.js',
   globalTeardown: '<rootDir>/test/global-teardown.js',
   setupFiles: ['<rootDir>/test/env.js'],
-  testTimeout: 60000,
   // The suites share one database and one set of mock billers.
   maxWorkers: 1,
 };

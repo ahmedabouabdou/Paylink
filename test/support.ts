@@ -10,6 +10,9 @@ import { configureApp } from '../src/app.setup';
 import { rabbitConsumer } from '../src/outbox/events';
 import { WorkerModule } from '../src/worker.module';
 
+// Billers answer slowly on purpose, up to 12 seconds in hard case 2.
+jest.setTimeout(60_000);
+
 export const PORTS = { electro: 4101, aqua: 4102, topup: 4103, gateway: 4104 };
 export const PASSWORD = 'SecurePass123';
 

@@ -14,7 +14,6 @@ const minimum = { lines: 70 };
 /** Unit and integration tests together, with one merged coverage report. */
 module.exports = {
   projects: ['<rootDir>/package.json', '<rootDir>/jest.integration.config.js'],
-  testTimeout: 60000,
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.spec.ts',
