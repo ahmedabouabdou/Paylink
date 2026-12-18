@@ -36,16 +36,18 @@ with a mock, and that hid a serious bug: a lost claim was never noticed, so a pa
 
 ## Coverage
 
-`npm run test:cov` runs 204 unit and 41 integration tests and fails below 70% lines in any domain module. Result on
-18 December: **82.7% lines** in total.
+`npm run test:cov` runs 204 unit and 42 integration tests and fails below 70% lines in any domain module. Result on
+18 December: **88.7% lines** in total.
 
 | Module | Lines | Module | Lines |
 |---|---|---|---|
-| Refunds | 93% | Payment | 81% |
-| Notifications | 92% | Wallet | 77% |
-| Biller Catalog | 91% | Reconciliation | 76% |
-| Fees | 89% | Accounts | 75% |
-| Configuration | 85% | Integration adapters | 68% |
+| Fees | 97% | Payment | 90% |
+| Notifications | 94% | Configuration | 90% |
+| Refunds | 93% | Accounts | 89% |
+| Biller Catalog | 92% | Wallet | 84% |
+| Biller Integration | 92% | Reconciliation | 79% |
 
-Integration as a whole passes the 70% limit, which counts the folder with its factory and interfaces. Branch coverage is 51%,
-so many error branches are not tested.
+Branch coverage is 65%, so many error branches are not tested.
+
+Our first combined report said 82.7%, because a wrong path left the unit tests out. Biller Integration then stood at 70.2%, so
+the pipeline sometimes failed with no failing test. We corrected the path and kept the limit.
