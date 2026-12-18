@@ -183,11 +183,11 @@ export class NotificationsService {
           await manager.query(
             `
             UPDATE notifications
-            SET status = $2,
+            SET status = $2::varchar,
                 attempts = $3,
                 last_error = $4,
                 next_retry_at = CASE
-                  WHEN $2 = 'FAILED'
+                  WHEN $2::varchar = 'FAILED'
                   THEN NOW() + ($5 * INTERVAL '1 second')
                   ELSE NULL
                 END
