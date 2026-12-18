@@ -17,6 +17,7 @@ mock billers, and returns when all of them are healthy.
 
 | | |
 |---|---|
+| Web page | <http://localhost:3000> |
 | API documentation | <http://localhost:3000/api/docs> |
 | Health | <http://localhost:3000/health> |
 | First administrator | `ADMIN_PHONE` and `ADMIN_PASSWORD` in `.env` |
@@ -63,6 +64,7 @@ npm run test:env:down
 | Folder | Contents |
 |---|---|
 | `src/accounts`, `src/auth` | Registration, login, staff, verification, blocking |
+| `public` | Web page for customers, agents, support and administrators. Plain files, no build step |
 | `src/wallet` | Ledger, holds, top-ups, refunds |
 | `src/biller` | Billers, services, input fields |
 | `src/configuration` | Fee rules, limits, promotions |
