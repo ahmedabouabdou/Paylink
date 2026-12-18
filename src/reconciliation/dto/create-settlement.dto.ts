@@ -3,15 +3,14 @@ import {
   ArrayMinSize,
   IsArray,
   IsDateString,
-  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
-  Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ApiProperty,
   ApiPropertyOptional,
@@ -27,14 +26,26 @@ export class SettlementLineDto {
   @MaxLength(100)
   externalReference!: string;
 
-  @ApiProperty({
-    description: 'Settlement line amount',
-    minimum: 0,
-    example: 150.50,
+  @ApiPropertyOptional({
+    description: 'PayLink payment reference echoed by the biller',
+    maxLength: 50,
+    example: 'PL-1A2B3C4D5E6F7A8B',
   })
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  amount!: number;
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  paymentReference?: string;
+
+  // Exact decimal text. JSON numbers are accepted for older clients.
+  @ApiProperty({
+    description: 'Settlement line amount in EGP, at most 2 decimal places',
+    example: '150.50',
+  })
+  @Transform(({ value }) => (typeof value === 'number' ? String(value) : value))
+  @Matches(/^\d{1,10}(\.\d{1,2})?$/, {
+    message: 'amount must be a decimal with at most 2 decimal places',
+  })
+  amount!: string;
 
   @ApiPropertyOptional({
     description: 'Optional settlement line status',

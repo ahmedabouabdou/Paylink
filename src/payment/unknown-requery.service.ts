@@ -4,10 +4,10 @@ import { DataSource } from 'typeorm';
 
 import { BillerAdapterFactory } from '../integration/services/biller-adapter.factory';
 import { BillerSubmissionResult } from '../integration/interfaces/biller-adapter.interface';
+import { REQUERY_SCHEDULE_MINUTES } from './requery-schedule';
 import { PaymentStatusService } from './payment-status.service';
 
-// Minutes after the payment became Unknown (FR-13).
-export const REQUERY_SCHEDULE_MINUTES = [1, 5, 15];
+export { REQUERY_SCHEDULE_MINUTES };
 
 type DueJobRow = {
     payment_id: string;

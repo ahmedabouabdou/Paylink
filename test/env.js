@@ -1,7 +1,13 @@
 // Loaded before the application modules, which read process.env on import.
-const admin =
-  process.env.TEST_DATABASE_URL ||
-  'postgresql://paylink:change_me@localhost:5432/paylink';
+// There is deliberately no default: the suite recreates a database, so it must
+// never reach a development stack by accident.
+for (const name of ['TEST_DATABASE_URL', 'TEST_RABBITMQ_URL']) {
+  if (!process.env[name]) {
+    throw new Error(`Set ${name}, or run: npm run test:env:up (see README)`);
+  }
+}
+
+const admin = process.env.TEST_DATABASE_URL;
 const url = new URL(admin);
 url.pathname = '/paylink_integration';
 
@@ -9,9 +15,7 @@ const ports = { electro: 4101, aqua: 4102, topup: 4103, gateway: 4104, app: 4100
 
 Object.assign(process.env, {
   DATABASE_URL: url.toString(),
-  RABBITMQ_URL:
-    process.env.TEST_RABBITMQ_URL ||
-    'amqp://paylink:change_me@localhost:5672',
+  RABBITMQ_URL: process.env.TEST_RABBITMQ_URL,
   EVENTS_QUEUE: 'paylink_events_integration',
   JWT_SECRET: 'integration-test-jwt-secret-0123456789abcdef',
   ELECTROCO_API_SECRET: 'integration-test-electroco-secret-0123456789',

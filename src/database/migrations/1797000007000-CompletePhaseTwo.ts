@@ -94,7 +94,10 @@ export class CompletePhaseTwo1797000007000 implements MigrationInterface {
     // PayLink's own reference, echoed by the biller. It identifies payments
     // that timed out before the biller's reference was known.
     await queryRunner.query(`
-      ALTER TABLE settlement_lines ADD COLUMN payment_reference VARCHAR(50)
+      ALTER TABLE settlement_lines
+        ADD COLUMN payment_reference VARCHAR(50),
+        -- 'PAYMENT_NOT_COMPLETED' does not fit in the original 20 characters.
+        ALTER COLUMN status TYPE VARCHAR(40)
     `);
 
     await queryRunner.query(`
