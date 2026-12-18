@@ -180,7 +180,7 @@ export class PaymentService {
       FROM accounts
       WHERE id = ANY($1::uuid[])
       ORDER BY id
-      FOR UPDATE
+      FOR NO KEY UPDATE
       `,
       [accountIds],
     );
@@ -389,72 +389,72 @@ export class PaymentService {
    * before the biller result was persisted. The submission job's atomic
    * QUEUED -> SUBMITTING update prevents a second provider submission.
    */
- 
-private async replayExistingResponse(
-  existingResponse: Record<string, unknown>,
-  requesterAccountId: string,
-  dto: PaymentRequestDto,
-  idempotencyKey: string,
-): Promise<Record<string, unknown>> {
-  const paymentId = existingResponse.paymentId;
 
-  if (typeof paymentId !== 'string') {
-    throw new ConflictException(
-      'The saved payment response is incomplete',
-    );
-  }
+  private async replayExistingResponse(
+    existingResponse: Record<string, unknown>,
+    requesterAccountId: string,
+    dto: PaymentRequestDto,
+    idempotencyKey: string,
+  ): Promise<Record<string, unknown>> {
+    const paymentId = existingResponse.paymentId;
 
-  // Always check the actual payment status in the database.
-  const paymentRows: Array<{ status: string }> =
-    await this.dataSource.query(
-      `
+    if (typeof paymentId !== 'string') {
+      throw new ConflictException(
+        'The saved payment response is incomplete',
+      );
+    }
+
+    // Always check the actual payment status in the database.
+    const paymentRows: Array<{ status: string }> =
+      await this.dataSource.query(
+        `
       SELECT status
       FROM payments
       WHERE id = $1
       `,
-      [paymentId],
+        [paymentId],
+      );
+
+    if (paymentRows.length === 0) {
+      throw new NotFoundException('Payment was not found');
+    }
+
+    const currentStatus = paymentRows[0].status;
+
+    // Never resubmit a payment that has already left FundsHeld.
+    if (currentStatus !== 'FundsHeld') {
+      return {
+        ...existingResponse,
+        status: currentStatus,
+      };
+    }
+
+    const paymentReference = existingResponse.reference;
+    const amount = existingResponse.billAmount;
+
+    if (
+      typeof paymentReference !== 'string' ||
+      typeof amount !== 'string'
+    ) {
+      throw new ConflictException(
+        'The saved payment response is incomplete and cannot be submitted',
+      );
+    }
+
+    return this.submitAndSaveIdempotencyResponse(
+      requesterAccountId,
+      idempotencyKey,
+      {
+        paymentId,
+        paymentReference,
+        billerId: dto.billerId,
+        serviceId: dto.serviceId,
+        amount,
+        customerInput: dto.customerInput,
+      },
+      existingResponse,
     );
-
-  if (paymentRows.length === 0) {
-    throw new NotFoundException('Payment was not found');
   }
-
-  const currentStatus = paymentRows[0].status;
-
-  // Never resubmit a payment that has already left FundsHeld.
-  if (currentStatus !== 'FundsHeld') {
-    return {
-      ...existingResponse,
-      status: currentStatus,
-    };
-  }
-
-  const paymentReference = existingResponse.reference;
-  const amount = existingResponse.billAmount;
-
-  if (
-    typeof paymentReference !== 'string' ||
-    typeof amount !== 'string'
-  ) {
-    throw new ConflictException(
-      'The saved payment response is incomplete and cannot be submitted',
-    );
-  }
-
-  return this.submitAndSaveIdempotencyResponse(
-    requesterAccountId,
-    idempotencyKey,
-    {
-      paymentId,
-      paymentReference,
-      billerId: dto.billerId,
-      serviceId: dto.serviceId,
-      amount,
-      customerInput: dto.customerInput,
-    },
-    existingResponse,
-  );
-}
 
 
   async createPayment(
@@ -684,13 +684,13 @@ private async replayExistingResponse(
           [paymentId],
         );
 
-       const held = await this.walletService.holdFunds(
-       manager,
-       wallet.id,
-       paymentId,
-       totalAmount,
-       requester.accountId,
-       );
+        const held = await this.walletService.holdFunds(
+          manager,
+          wallet.id,
+          paymentId,
+          totalAmount,
+          requester.accountId,
+        );
 
         if (!held) {
           await manager.query(
@@ -1002,9 +1002,9 @@ private async replayExistingResponse(
         service: payment.service_name,
         agent: payment.agent_account_id
           ? {
-              accountId: payment.agent_account_id,
-              fullName: payment.agent_name,
-            }
+            accountId: payment.agent_account_id,
+            fullName: payment.agent_name,
+          }
           : null,
         customerInput: payment.customer_input,
         billerReference: payment.biller_reference,
