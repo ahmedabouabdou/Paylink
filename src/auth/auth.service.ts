@@ -5,6 +5,7 @@ import {
    NotFoundException,
 } from "@nestjs/common";
 
+import { returningRows } from '../database/returning-rows';
 import { DataSource } from "typeorm";
 import { JwtService } from "@nestjs/jwt";
 import * as bcrypt from "bcrypt";
@@ -151,7 +152,7 @@ async verifyCustomer(
       };
     }
 
-    const updatedRows = await manager.query(
+    const updatedRows = returningRows<{ [key: string]: unknown }>(await manager.query(
       `
       UPDATE accounts
       SET verification_level = 'VERIFIED'
@@ -167,7 +168,7 @@ async verifyCustomer(
         created_at
       `,
       [customerId],
-    );
+    ));
 
     const customer = updatedRows[0];
 

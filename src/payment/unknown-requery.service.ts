@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { returningRows } from '../database/returning-rows';
 import { DataSource } from 'typeorm';
 
 import { BillerAdapterFactory } from '../integration/services/biller-adapter.factory';
@@ -54,7 +55,7 @@ export class UnknownRequeryService {
             const attempt = job.requery_count + 1;
 
             // Claim the job so two app instances never re-query the same payment.
-            const claimed: { payment_id: string }[] = await this.dataSource.query(
+            const claimed: { payment_id: string }[] = returningRows(await this.dataSource.query(
                 `
         UPDATE biller_submission_jobs
         SET requery_count = requery_count + 1,
@@ -65,7 +66,7 @@ export class UnknownRequeryService {
         RETURNING payment_id
         `,
                 [job.payment_id, job.requery_count, this.minutesUntilNext(attempt)],
-            );
+            ));
 
             if (claimed.length === 0) {
                 continue;

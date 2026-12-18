@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { returningRows } from '../database/returning-rows';
 import { DataSource } from 'typeorm';
 
 import { BillerAdapterFactory } from '../integration/services/biller-adapter.factory';
@@ -61,7 +62,7 @@ export class BillerSubmissionService {
 
     // 3. Atomically claim the job.
     // Only one request can change QUEUED to SUBMITTING.
-    const claimed = await this.dataSource.query(
+    const claimed = returningRows(await this.dataSource.query(
       `
       UPDATE biller_submission_jobs
       SET status = 'SUBMITTING',
@@ -73,7 +74,7 @@ export class BillerSubmissionService {
       RETURNING id
       `,
       [request.paymentId],
-    );
+    ));
 
     // 4. Prevent duplicate submissions.
     if (claimed.length === 0) {
